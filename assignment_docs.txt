@@ -1,0 +1,1595 @@
+# **Service Usage Dashboard — Product Thinking & Implementation Plan**
+
+The most important thing I want you to understand before writing a single line of code is this:
+
+**We are not building a dashboard to display 30 days of data. We are building a decision-making tool that helps an Operations Lead identify what needs attention today, understand why, and decide what to do next — within 10 minutes.**
+
+That distinction is what separates an ordinary dashboard from a good engineering take-home submission.
+
+Your thinking is correct: start with the persona, understand their responsibilities, identify the decisions they make, map the available data to those decisions, and only then design the UI.
+
+Let's approach this as a Product Engineer, UX Designer, and Full-stack Engineer working together.
+
+# **1. Understand the actual problem**
+
+## **1.1 Who are we building this for?**
+
+[Ciberlabs - Seguridad 24×7 para tu operación crítica](https://images.openai.com/static-rsc-4/Cv8odRLWi1QWRe0ljQ2aVPYK0_kCEbagMq_or3U8GqUmeCol_AAPupiKt6M8cynGxphXDlZVmyO7mhK3p7mnbmQ85qkVMSCKOxe0LJLg8e4D9pgF9D92VSpUx-U0hMx5NJUo1L0yvmLJjQL0B4nEPxpyG4wKhq8xUX0MW-H4wWE?purpose=inline)
+
+**Primary persona: Operations Lead / Technical Operations Manager**
+
+Primary user
+
+Responsible for monitoring the health, reliability, usage, and operational cost of multiple services.
+
+The brief does not explicitly define the Operations Lead's exact job description. The following is our product assumption based on the eight services and the metrics provided.
+
+Their responsibilities likely include:
+
+- Ensuring services remain available and reliable.
+- Identifying services with increasing error rates.
+- Detecting performance degradation before it becomes a larger incident.
+- Monitoring infrastructure/service expenditure.
+- Prioritizing which engineering team should investigate an issue.
+- Communicating operational risks to engineering and management.
+
+### **Their working environment**
+
+| Attribute           | What we should assume                 |
+| ------------------- | ------------------------------------- |
+| Role                | Operations Lead                       |
+| Time available      | 10 minutes every morning              |
+| Data                | 30 days                               |
+| Scope               | 8 services                            |
+| Primary objective   | Identify operational risks            |
+| Secondary objective | Monitor performance and cost          |
+| Expected outcome    | Decide what needs investigation today |
+
+### **What questions does this person ask every morning?**
+
+These questions should drive our entire dashboard.
+
+1. **Is everything healthy?** Are any services experiencing errors or latency problems?
+2. **What became worse?** Which services are deteriorating compared with previous days?
+3. **Where should I focus?** Which issue has the highest operational impact?
+4. **Is anything becoming expensive?** Are service costs increasing unexpectedly?
+5. **What should I do next?** Which service needs investigation, and why?
+
+These five questions are more important than the number of cards or graphs we put on the screen.
+
+# **2. Understand the actual business problem**
+
+Let's translate the assignment into a real-world problem.
+
+Imagine a company operates these eight services:
+
+- Auth API
+- Payments API
+- Search
+- Notifications
+- Reports
+- Media Resize
+- Web Gateway
+- Ledger
+
+Every service generates operational metrics daily.
+
+The company has 30 days of historical data. An Operations Lead cannot manually inspect 240 records every morning (8 services × 30 days).
+
+They need a system that converts raw metrics into actionable information.
+
+**The transformation we need to build**
+
+**Raw service usage data**
+
+Requests · Errors · Latency · Cost · Region · Date
+
+**Data processing & intelligence**
+
+Validation · Aggregation · Trend detection · Anomaly detection
+
+**Operational dashboard**
+
+Health · Risks · Trends · Priorities · Recommended actions
+
+**Operational decisions**
+
+Investigate · Assign · Monitor · Optimize
+
+The key principle: Don't make the Operations Lead interpret raw data if the application can already calculate and explain what matters.
+
+# **3. What does the data actually tell us?**
+
+This is where we need to spend time before designing the dashboard.
+
+The dataset is our source of truth. We should not invent operational problems that aren't supported by the data.
+
+I inspected the uploaded `service-usage.json`.
+
+**Dataset overview**
+
+# **30**
+
+Days of data
+
+# **8**
+
+Expected services
+
+# **241**
+
+Raw records
+
+# **5**
+
+Data-quality issues identified
+
+The dataset covers October 1–30, 2026.
+
+## **3.1 Understand the available metrics**
+
+| Field      | What it means             | Operational importance   |
+| ---------- | ------------------------- | ------------------------ |
+| `date`     | Reporting date            | Identify trends          |
+| `service`  | Service identifier        | Locate affected service  |
+| `region`   | Deployment region         | Identify regional scope  |
+| `requests` | Total requests            | Understand traffic       |
+| `errors`   | Failed requests           | Understand reliability   |
+| `p95_ms`   | 95th percentile latency   | Understand slow requests |
+| `cost_usd` | Daily service expenditure | Understand spending      |
+
+There are three particularly important operational signals here:
+
+**1. Traffic:** Are requests increasing or decreasing?
+
+**2. Errors:** Are requests failing more frequently?
+
+**3. Latency:** Are users experiencing slower responses?
+
+These align with Google's Four Golden Signals for monitoring distributed systems: latency, traffic, errors, and saturation. We have data for the first three, but not saturation. We must not pretend that CPU, memory, disk or capacity information exists in this dataset.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://sre.google\&sz=32)
+
+Google SRE+1
+
+
+
+## **3.2 What problems should we identify?**
+
+Let's identify them from the actual data rather than hypothetical examples.
+
+**Finding 1 — Search is deteriorating**
+
+Critical candidate
+
+[Go Monitoring | AppSignal](https://images.openai.com/static-rsc-4/RsEWr1ZRG3cjbCrLmoFhiwSQ5TkYnajp0Y_6T2G1aDxT2VSyLKjNs0qFfOfvzVZWJLTC66eWGiNAFbC4Eq4x6mrmZzsY-qn2Mq8ou1lBrsmpwyXxPxFvPmF1hJEBY9-IkIuO8j-r3c0dQPM6titwNwZajtkKwwXFjo3wqytnR-k?purpose=inline)
+
+[appsignal.com](https://www.appsignal.com/opentelemetry/go-monitoring?utm_source=chatgpt.com)
+
+The Search service is the clearest operational concern.
+
+| Metric            | First 7 days | Last 7 days |
+| ----------------- | ------------ | ----------- |
+| Error rate        | 0.63%        | 2.70%       |
+| Average daily p95 | 239 ms       | 1,058 ms    |
+
+- Error rate increased by approximately 4.3 times.
+- Average p95 latency increased by approximately 4.4 times.
+- On October 30, latency reached 1,389 ms.
+- On October 30, there were 9,911 errors from 276,439 requests.
+
+**What should the dashboard communicate?**
+
+"Search is experiencing sustained reliability and performance degradation. Investigate the service before other routine operational tasks."
+
+Calculated from the uploaded data. First and last seven days compared using request-weighted error rates and mean available daily p95 values.
+
+service-usage.json
+
+**Finding 2 — Reports has consistently high latency**
+
+Needs attention
+
+Reports has latency around 800–1,032 ms across much of the dataset.
+
+On October 30:
+
+- p95 latency: 1,022 ms.
+- Error rate: approximately 1.02%.
+
+Unlike Search, Reports is not showing the same dramatic deterioration. However, its persistently high latency deserves investigation.
+
+**Dashboard communication:**
+
+"Reports has consistently high response latency. Check whether its latency target is being exceeded."
+
+service-usage.json
+
+service-usage.json
+
+**Finding 3 — Media Resize has relatively high latency**
+
+Monitor
+
+- October 30 p95: 431 ms.
+- The first seven days averaged approximately 403 ms.
+- The last seven days averaged approximately 440 ms.
+
+This is a smaller deterioration than Search, but worth monitoring.
+
+service-usage.json
+
+**Important product decision:** Search should be at the top of the operational priority list. Reports should appear as a persistent performance concern. Media Resize should be monitored.
+
+We should not assign absolute criticality based on arbitrary thresholds because the brief does not supply service-level objectives (SLOs). Instead, we can use clearly disclosed relative-trend rules and label the resulting statuses as dashboard heuristics.
+
+## **3.3 Data-quality issues we should handle**
+
+This is another opportunity to demonstrate engineering judgment.
+
+I identified the following issues:
+
+| Issue               | What I found                                | What we should do                                  |
+| ------------------- | ------------------------------------------- | -------------------------------------------------- |
+| Exact duplicate     | Payments API on Oct 12 appears twice        | Remove exact duplicate                             |
+| Inconsistent casing | `payments-api` and `Payments-API` on Oct 19 | Normalize names and flag conflicting duplicate key |
+| Missing record      | Web Gateway has no Oct 19 record            | Show missing data, don't assume zero               |
+| Missing latency     | Two records have `p95_ms: null`             | Exclude from latency calculations                  |
+| Invalid cost        | Search has `cost_usd: -130.28` on Oct 9     | Exclude from cost totals and flag for review       |
+
+Evidence from the dataset:&#x20;
+
+service-usage.json
+
+service-usage.json
+
+service-usage.json
+
+service-usage.json
+
+
+
+### **One important decision about the inconsistent Payments API record**
+
+The October 19 dataset contains two records for the same service and date after case normalization.
+
+One contains:
+
+- 95,398 requests
+- 445 errors
+- 183 ms latency
+
+The other contains:
+
+- 588,035 requests
+- 737 errors
+- 46 ms latency
+
+We cannot safely assume either one is correct.
+
+My recommendation:
+
+- Remove exact duplicate rows automatically.
+- Normalize service names.
+- Detect duplicate `(date, service)` keys.
+- Quarantine conflicting records from aggregated KPIs until reviewed.
+- Report the conflict in the data-quality panel.
+
+This is much safer than silently choosing whichever record appears first.
+
+**What we should communicate in the submission:** We identified five types of data-quality problems, handled safe corrections, and deliberately left ambiguous data unresolved rather than inventing a correction.
+
+# **4. What should the dashboard show?**
+
+Now that we understand the persona and the data, we can design the dashboard.
+
+I would structure the dashboard around one principle:
+
+**Attention first → Impact second → Investigation third → Details last.**
+
+This is consistent with Grafana's dashboard guidance: dashboards should answer specific questions, follow a logical information hierarchy, and reduce cognitive load.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://grafana.com\&sz=32)
+
+Grafana documentation+1
+
+
+
+## **4.1 Proposed dashboard information architecture**
+
+**01. Operational overview**
+
+First glance
+
+Date range · Last updated · Service filter
+
+**02. Key operational KPIs**
+
+Services needing attention · Error rate · Total requests
+
+**03. What needs attention today?**
+
+Priority 1: Search
+
+Priority 2: Reports
+
+Issue · Evidence · Impact · Recommended next step
+
+**04. Performance trends**
+
+Error-rate trend · p95 latency trend
+
+**05. Service health table**
+
+All eight services · Sortable · Filterable · Drill-down
+
+**06. Cost and data quality**
+
+Service expenditure · Data anomalies · Missing records
+
+Let's break down why each section exists.
+
+## **4.2 Section 1 — Operational overview**
+
+The user should immediately understand what period they're looking at and whether the data is complete.
+
+Elements:
+
+- Dashboard title: Service Operations Overview.
+- Reporting period.
+- Service filter.
+- Search field.
+- Last updated timestamp (based on data, not a fabricated refresh time).
+- Data quality indicator.
+
+Avoid putting too many controls in the header.
+
+## **4.3 Section 2 — KPI cards**
+
+We only need three primary KPI cards.
+
+# **2**
+
+**Services to review**
+
+Search and Reports
+
+# **0.38%**
+
+**Overall error rate**
+
+Selected clean dataset
+
+# **1,389**
+
+**Worst p95 latency**
+
+Search · October 30 · ms
+
+These figures are illustrative full-period KPI calculations, with the conflicting Payments API record excluded and exact duplicates removed. In the implementation, the numbers must update with the selected date range and service filter.
+
+Why these three?
+
+- Services to review tells the Operations Lead where to focus.
+- Error rate tells them how reliably the services are handling traffic.
+- Worst p95 latency tells them whether users might be experiencing performance problems.
+
+Cost is still important, but it should not displace reliability in the first visual row.
+
+## **4.4 Section 3 — The most important section: What needs attention?**
+
+This is where I would differentiate the submission.
+
+Instead of showing eight identical cards, show a prioritized operational issue list.
+
+**Attention required**
+
+2 findings
+
+**01 · Search**
+
+High priority
+
+# **+4.3×**
+
+**Error rate vs first seven days**
+
+p95 latency has also increased from approximately 239 ms to 1,059 ms.
+
+Region: ap-southeast-1
+
+**Recommended next step**
+
+Investigate recent changes, upstream dependencies and regional performance. Validate whether the service is breaching its SLO.
+
+Explore Search issue&#x20;
+
+**02 · Reports**
+
+Monitor
+
+# **1,022 ms**
+
+**Latest p95 latency**
+
+The service has consistently high response latency.
+
+Region: eu-west-1
+
+**Recommended next step**
+
+Review slow query patterns, report-generation workloads and downstream dependencies. Compare against the actual latency objective.
+
+This is the most important UI/UX decision in the entire application.
+
+The dashboard should not just say:
+
+"Search has 9,911 errors."
+
+It should say:
+
+"Search is deteriorating. Its error rate is approximately 4.3 times the first-week baseline. Investigate regional performance and dependencies."
+
+That is the difference between data visualization and operational intelligence.
+
+The recommended actions should be phrased as investigation suggestions, not as claims that we know the root cause.
+
+## **4.5 Section 4 — Which graphs should we use?**
+
+Don't use a graph simply because dashboards usually have graphs.
+
+Each graph must answer a question.
+
+[Actionable mobile app metrics & KPIs to track (with benchmarks)](https://images.openai.com/static-rsc-4/MnjlvdYUonwubNqv29tk3ve3TKIOfjvhveZnUGZTDL3f3AEaXkNryCRTHu9OhqRP3xlf616fWJzgxNXXFYQUjI3RyF34YEL30xEk40H1UaasJG3WR21fLHS_CoAn5kB9J85rNfyLW0TM8D2Hs9QDirG7U3IK1bkyUEGHR-8wFcA?purpose=inline)
+
+**A. Latency trend — Line chart**
+
+Question: Is the service becoming slower over time?
+
+- X-axis: Date.
+- Y-axis: p95 latency (ms).
+- One line per service, with selected-service filtering.
+- Highlight unusually high values.
+
+Recommended
+
+[What are good and acceptable error rates? | AppSignal](https://images.openai.com/static-rsc-4/F5i64_9Pmz1c02G4t3yiVNqdwb5mIKTxX5awkryjp_EktKvdRf1Gpd7_TeWTujR4b2jTsuqlpM57cfz04Iq2ZgPjd0-dlnlDMGYZF6yQFWkoXXVvccASfc-6zfe-XQRqS35MKi6Adh07gqKUanGlIRmDCLXxO3E0I8O4E5omVt0?purpose=inline)
+
+**B. Error-rate trend — Line chart**
+
+Question: Are requests failing more frequently?
+
+- X-axis: Date.
+- Y-axis: Error percentage.
+- Compare current period with baseline.
+- Highlight sudden increases.
+
+Recommended
+
+[AWS Intelligence | DoiT Help Center](https://images.openai.com/static-rsc-4/v40jDLFe8OMqZo-pENGA-NvT5LWBz14NtoFyIaJIYgKsCbzYtgMRCBzL-BcPZ4yUyGzh5_5AUCxv6nKoqszCV3wqupgkUv7ALyv9cG0Uii5ztYsoARdQwHdMXHoNGvL_ldfBWkTQ_-W0z67tTvogZhNGPZOOdX1SEUK6GNTE-a8?purpose=inline)
+
+**C. Cost by service — Horizontal bar chart**
+
+Question: Which services consume the most money?
+
+- Service names on Y-axis.
+- USD expenditure on X-axis.
+- Sort highest to lowest.
+
+Secondary
+
+[Monitoramento do Microsoft Office 365 | Monitoramento de desempenho do Office 365: Site24x7](https://images.openai.com/static-rsc-4/Jkj3WNESDqusDDtWjWu63Jhdw57wNcc4WpUFiiOUemTtIBvfEpAc-ibS9a-DKKNpbFFMOf5i0adwbxKsFU6wr6OrU2FcxiinvaTZv-1sKPJfujAOQS1iqLfW3cL-cAP7mmvrFFYHbLH6DeWskyOVCeSGef253oYvEL7zQfISLJ0?purpose=inline)
+
+**D. Service health — Table**
+
+Question: Which service should I investigate first?
+
+Show health status, error rate, p95, recent trend and expenditure.
+
+Essential
+
+One important detail: don't put error rate and latency on the same unlabelled Y-axis. They have different units and scales. Use separate charts or clearly differentiated axes.
+
+# **5. The UI/UX design principles we should follow**
+
+I would use these six principles.
+
+### **Principle 1 — Information hierarchy**
+
+Not all metrics deserve equal visual attention.
+
+The Search issue deserves more attention than a small cost fluctuation.
+
+Use:
+
+- Strong emphasis for critical operational problems.
+- Moderate emphasis for watchlist items.
+- Neutral styling for healthy services.
+- Muted styling for secondary information.
+
+### **Principle 2 — Progressive disclosure**
+
+Show essential information immediately. Reveal deeper details when the user interacts with a service.
+
+For example:
+
+**Default view**
+
+**Search**
+
+Degrading
+
+# **3.59%**
+
+Error rate
+
+# **1,389 ms**
+
+p95 latency
+
+Click to understand why the service is degrading.
+
+**Expanded service details**
+
+- Daily latency trend.
+- Daily error-rate trend.
+- Traffic volume.
+- Region.
+- Cost trend.
+- Data-quality warnings.
+- Suggested investigation steps.
+
+This follows progressive disclosure: keep the default experience simple while allowing deeper investigation when needed.&#x20;
+
+[image](https://www.google.com/s2/favicons?domain=https://www.nngroup.com\&sz=32)
+
+NN/G+1
+
+
+
+### **Principle 3 — Action-oriented language**
+
+Avoid technical labels without context.
+
+| Avoid        | Prefer                  |
+| ------------ | ----------------------- |
+| Error Count  | Failed Requests         |
+| P95          | 95th Percentile Latency |
+| Cost USD     | Service Spend           |
+| Status: 2    | 2 Services Need Review  |
+| Data Anomaly | Data Quality Issue      |
+
+Don't use vague messages like "Something went wrong."
+
+Explain what happened, what evidence supports it, and what the user can investigate.
+
+### **Principle 4 — Consistent visual semantics**
+
+Use color to convey meaning, not decoration.
+
+- Red: confirmed or strongly supported critical deterioration.
+- Amber: warning or investigation recommended.
+- Green: healthy relative to configured thresholds.
+- Grey: unknown, missing or insufficient data.
+- Blue: neutral information.
+
+Never depend on color alone. Include text labels and icons.
+
+### **Principle 5 — Minimize cognitive load**
+
+A user should not have to:
+
+- Calculate error percentages manually.
+- Compare 30 individual records.
+- Work out which service is worse.
+- Remember previous values.
+- Open multiple screens to understand an issue.
+
+The application should calculate these and explain them.
+
+### **Principle 6 — Honest operational intelligence**
+
+There is an important difference between:
+
+- An observed fact.
+- A detected anomaly.
+- A suspected cause.
+- A recommended investigation.
+
+For example, Search has worsening latency and errors. We can detect that.
+
+But we cannot conclude that a database query or deployment caused it. The dataset doesn't contain that information.
+
+This distinction will make the dashboard trustworthy.
+
+# **6. Detailed page layout**
+
+Here is the exact screen structure I recommend implementing.
+
+**ServicePulse**
+
+Operations intelligence
+
+Historical data loaded
+
+# **Good morning, Operations**
+
+Your service health overview · October 30, 2026
+
+Date range
+
+**Last 30 days**
+
+Service
+
+**All services**
+
+**Operational summary**
+
+Oct 1 – Oct 30
+
+Degrading
+
+# **1**
+
+Service
+
+Error rate
+
+# **0.38%**
+
+Weighted
+
+Worst p95
+
+# **1,389**
+
+Milliseconds
+
+**Needs your attention**
+
+Priority
+
+**Search**
+
+Degrading
+
+# **1,389 ms**
+
+Latest p95 latency · Error rate 3.59%
+
+**Action:** Investigate regional performance and upstream dependencies.
+
+**Reports**
+
+Review
+
+**1,022 ms** · Latest p95 latency
+
+Validate against the service's latency objective.
+
+**Performance trends**
+
+**Error rate**
+
+Increasing
+
+[Smart(er) Origin Service Level Monitoring](https://images.openai.com/static-rsc-4/E3umePmIDLC-mcRFP3wWW3_5XuRHHNsAzBIgFcEGMeR09_0BKI6LTjm8LTBOzu6RjAnnPypi8eN3_dVQVLkBeoMQ6JbfL5KCvQ2eIFmDItAkm68jk1-tyWFIstsayiEjIoJPk05XK1LA6YTH5JffzpJXo-fZxY47EUYUJK0qCKo?purpose=inline)
+
+[blog.cloudflare.com](https://blog.cloudflare.com/smarter-origin-service-level-monitoring/?utm_source=chatgpt.com)
+
+Daily request-weighted failure percentage
+
+**Latency**
+
+[Applications - Analytics - Sevalla docs](https://images.openai.com/static-rsc-4/ZzsNeWQnksFqUmifAWZwAdLCffIM3o_4xFzaJlCwOVsQms17HOKREZ3z_hEGlbs56z2iwPa4L141okNsWrCHCeOZcWnEGWqUsIk9V9141u-m0P50b5pUcuny-LAus8wLj9GkVj2sgysysuSPwIM-3VTVHdiNmD-byhbbP5aDapI?purpose=inline)
+
+[kinsta.com](https://kinsta.com/docs/application-hosting/application-analytics/?utm_source=chatgpt.com)
+
+Daily p95 response time in milliseconds
+
+**Service health**
+
+8 services · Sorted by priority
+
+View all
+
+**Search**
+
+1,389 ms
+
+Degrading
+
+**Reports**
+
+1,022 ms
+
+Review
+
+**Media Resize**
+
+431 ms
+
+Watch
+
+**Payments API**
+
+186 ms
+
+Monitor
+
+**Ledger**
+
+170 ms
+
+Monitor
+
+**Auth API**
+
+86 ms
+
+Healthy\*
+
+**Notifications**
+
+66 ms
+
+Healthy\*
+
+**Web Gateway**
+
+49 ms
+
+Healthy\*
+
+\*Illustrative relative status only; production status requires configured SLO thresholds.
+
+**Data quality**
+
+5 types of data-quality issues detected.
+
+Duplicate records, conflicting service identity, missing service-day data, missing latency and negative cost.
+
+Inspect data quality before trusting all aggregate metrics.
+
+Illustrative wireframe of the intended information architecture, not a live rendering of the application. The service statuses are provisional and must be calculated from the selected dataset and documented rules.
+
+This is the kind of experience I would aim for: the first screen answers the operational questions without forcing the user to explore the application.
+
+# **7. Technical architecture and implementation plan**
+
+We should avoid overengineering. This is a 60-minute take-home, not a production observability platform.
+
+My recommended stack:
+
+**Frontend**
+
+- React + TypeScript + Vite
+- Tailwind CSS
+- Recharts
+- Lucide icons
+
+  **Backend**
+- Node.js + Express + TypeScript
+- Zod for query validation
+- Dedicated data processing service
+
+  **Data layer**
+- Uploaded JSON dataset
+- In-memory normalized dataset
+- No database required
+
+  **Testing**
+- Vitest
+- API tests
+- Data normalization tests
+
+## **7.1 Application architecture**
+
+\#chatgpt-mermaid-\_r_1fi\_{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:16px;fill:rgb(237, 237, 237);}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#chatgpt-mermaid-\_r_1fi\_ .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#chatgpt-mermaid-\_r_1fi\_ .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#chatgpt-mermaid-\_r_1fi\_ .error-icon{fill:rgb(48, 48, 48);}#chatgpt-mermaid-\_r_1fi\_ .error-text{fill:rgb(237, 237, 237);stroke:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1fi\_ .edge-thickness-normal{stroke-width:1px;}#chatgpt-mermaid-\_r_1fi\_ .edge-thickness-thick{stroke-width:3.5px;}#chatgpt-mermaid-\_r_1fi\_ .edge-pattern-solid{stroke-dasharray:0;}#chatgpt-mermaid-\_r_1fi\_ .edge-thickness-invisible{stroke-width:0;fill:none;}#chatgpt-mermaid-\_r_1fi\_ .edge-pattern-dashed{stroke-dasharray:3;}#chatgpt-mermaid-\_r_1fi\_ .edge-pattern-dotted{stroke-dasharray:2;}#chatgpt-mermaid-\_r_1fi\_ .marker{fill:rgb(175, 175, 175);stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_1fi\_ .marker.cross{stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_1fi\_ svg{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:16px;}#chatgpt-mermaid-\_r_1fi\_ p{margin:0;}#chatgpt-mermaid-\_r_1fi\_ .label{font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1fi\_ .cluster-label text{fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1fi\_ .cluster-label span{color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1fi\_ .cluster-label span p{background-color:transparent;}#chatgpt-mermaid-\_r_1fi\_ .label text,#chatgpt-mermaid-\_r_1fi\_ span{fill:rgb(237, 237, 237);color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1fi\_ .node rect,#chatgpt-mermaid-\_r_1fi\_ .node circle,#chatgpt-mermaid-\_r_1fi\_ .node ellipse,#chatgpt-mermaid-\_r_1fi\_ .node polygon,#chatgpt-mermaid-\_r_1fi\_ .node path{fill:rgb(9, 23, 44);stroke:rgb(31, 78, 148);stroke-width:1px;}#chatgpt-mermaid-\_r_1fi\_ .rough-node .label text,#chatgpt-mermaid-\_r_1fi\_ .node .label text,#chatgpt-mermaid-\_r_1fi\_ .image-shape .label,#chatgpt-mermaid-\_r_1fi\_ .icon-shape .label{text-anchor:middle;}#chatgpt-mermaid-\_r_1fi\_ .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#chatgpt-mermaid-\_r_1fi\_ .rough-node .label,#chatgpt-mermaid-\_r_1fi\_ .node .label,#chatgpt-mermaid-\_r_1fi\_ .image-shape .label,#chatgpt-mermaid-\_r_1fi\_ .icon-shape .label{text-align:center;}#chatgpt-mermaid-\_r_1fi\_ .node.clickable{cursor:pointer;}#chatgpt-mermaid-\_r_1fi\_ .root .anchor path{fill:rgb(175, 175, 175)!important;stroke-width:0;stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_1fi\_ .arrowheadPath{fill:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_1fi\_ .edgePath .path{stroke:rgb(175, 175, 175);stroke-width:1px;}#chatgpt-mermaid-\_r_1fi\_ .flowchart-link{stroke:rgb(175, 175, 175);fill:none;}#chatgpt-mermaid-\_r_1fi\_ .edgeLabel{background-color:rgb(0, 0, 0);text-align:center;}#chatgpt-mermaid-\_r_1fi\_ .edgeLabel p{background-color:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_1fi\_ .edgeLabel rect{opacity:0.5;background-color:rgb(0, 0, 0);fill:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_1fi\_ .labelBkg{background-color:rgba(0, 0, 0, 0.5);}#chatgpt-mermaid-\_r_1fi\_ .cluster rect{fill:rgb(48, 48, 48);stroke:rgba(255, 255, 255, 0.15);stroke-width:1px;}#chatgpt-mermaid-\_r_1fi\_ .cluster text{fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1fi\_ .cluster span{color:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1fi\_ div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";font-size:12px;background:rgb(48, 48, 48);border:1px solid rgba(255, 255, 255, 0.15);border-radius:2px;pointer-events:none;z-index:100;}#chatgpt-mermaid-\_r_1fi\_ .flowchartTitleText{text-anchor:middle;font-size:18px;fill:rgb(237, 237, 237);}#chatgpt-mermaid-\_r_1fi\_ rect.text{fill:none;stroke-width:0;}#chatgpt-mermaid-\_r_1fi\_ .icon-shape,#chatgpt-mermaid-\_r_1fi\_ .image-shape{background-color:rgb(0, 0, 0);text-align:center;}#chatgpt-mermaid-\_r_1fi\_ .icon-shape p,#chatgpt-mermaid-\_r_1fi\_ .image-shape p{background-color:rgb(0, 0, 0);padding:2px;}#chatgpt-mermaid-\_r_1fi\_ .icon-shape .label rect,#chatgpt-mermaid-\_r_1fi\_ .image-shape .label rect{opacity:0.5;background-color:rgb(0, 0, 0);fill:rgb(0, 0, 0);}#chatgpt-mermaid-\_r_1fi\_ .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#chatgpt-mermaid-\_r_1fi\_ .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#chatgpt-mermaid-\_r_1fi\_ .node .neo-node{stroke:rgb(31, 78, 148);}#chatgpt-mermaid-\_r_1fi\_ [data-look="neo"].node rect,#chatgpt-mermaid-\_r_1fi\_ [data-look="neo"].cluster rect,#chatgpt-mermaid-\_r_1fi\_ [data-look="neo"].node polygon{stroke:url(#chatgpt-mermaid-\_r_1fi\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1fi\_ [data-look="neo"].swimlane.cluster rect{filter:none;}#chatgpt-mermaid-\_r_1fi\_ [data-look="neo"].node path{stroke:url(#chatgpt-mermaid-\_r_1fi\_-gradient);stroke-width:1px;}#chatgpt-mermaid-\_r_1fi\_ [data-look="neo"].node .outer-path{filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1fi\_ [data-look="neo"].node .neo-line path{stroke:rgb(31, 78, 148);filter:none;}#chatgpt-mermaid-\_r_1fi\_ [data-look="neo"].node circle{stroke:url(#chatgpt-mermaid-\_r_1fi\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1fi\_ [data-look="neo"].node circle .state-start{fill:#000000;}#chatgpt-mermaid-\_r_1fi\_ [data-look="neo"].icon-shape .icon{fill:url(#chatgpt-mermaid-\_r_1fi\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1fi\_ [data-look="neo"].icon-shape .icon-neo path{stroke:url(#chatgpt-mermaid-\_r_1fi\_-gradient);filter:drop-shadow( 1px 2px 2px rgba(185,185,185,1));}#chatgpt-mermaid-\_r_1fi\_ .node text{font-size:14px;font-weight:600;letter-spacing:normal;fill:rgb(153, 206, 255);}#chatgpt-mermaid-\_r_1fi\_ .edgeLabels text{font-size:13px;font-weight:600;letter-spacing:-0.08px;fill:rgb(153, 206, 255);}#chatgpt-mermaid-\_r_1fi\_ .node tspan[font-weight="normal"],#chatgpt-mermaid-\_r_1fi\_ .edgeLabels tspan[font-weight="normal"]{font-weight:600;}#chatgpt-mermaid-\_r_1fi\_ .edgeLabel .label rect{opacity:1;rx:13px;ry:13px;fill:rgb(0, 14, 26);stroke:rgb(26, 62, 95);stroke-width:1px;}#chatgpt-mermaid-\_r_1fi\_ .node rect,#chatgpt-mermaid-\_r_1fi\_ .node circle,#chatgpt-mermaid-\_r_1fi\_ .node ellipse,#chatgpt-mermaid-\_r_1fi\_ .node polygon,#chatgpt-mermaid-\_r_1fi\_ .node path{fill:rgb(0, 40, 77);stroke:rgba(255, 255, 255, 0.1);stroke-width:1px;}#chatgpt-mermaid-\_r_1fi\_ .node rect{rx:16px;ry:16px;}#chatgpt-mermaid-\_r_1fi\_ .mermaid-decision .label-container{fill:rgb(0, 14, 26);stroke:rgb(26, 62, 95);stroke-dasharray:2,2;}#chatgpt-mermaid-\_r_1fi\_ .edgePaths .flowchart-link{stroke:rgb(175, 175, 175);stroke-width:1px;stroke-linecap:round;stroke-linejoin:round;}#chatgpt-mermaid-\_r_1fi\_ .marker{fill:rgb(175, 175, 175);stroke:rgb(175, 175, 175);}#chatgpt-mermaid-\_r_1fi\_ :root{--mermaid-font-family:-apple-system-body,ui-sans-serif,-apple-system,system-ui,"Segoe UI",Helvetica,"Apple Color Emoji",Arial,sans-serif,"Segoe UI Emoji","Segoe UI Symbol";}service-usage.jsonExpress APIData ValidationNormalization & DeduplicationAggregation EngineOperational Insights EngineREST API ResponsesReact DashboardKPI CardsAttention PanelTrend ChartsService Health TableData Quality Panel
+
+The important separation is that data processing should happen in the backend, not inside React components.
+
+This makes the API reusable and makes the frontend easier to maintain.
+
+## **7.2 Suggested project structure**
+
+```
+servicepulse/
+│
+├── client/
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── dashboard/
+│   │   │   ├── charts/
+│   │   │   ├── service-table/
+│   │   │   └── filters/
+│   │   ├── pages/
+│   │   │   └── Dashboard.tsx
+│   │   ├── hooks/
+│   │   ├── services/
+│   │   ├── types/
+│   │   └── App.tsx
+│   └── package.json
+│
+├── server/
+│   ├── src/
+│   │   ├── routes/
+│   │   ├── controllers/
+│   │   ├── services/
+│   │   │   ├── data-loader.ts
+│   │   │   ├── normalizer.ts
+│   │   │   ├── aggregator.ts
+│   │   │   ├── insights.ts
+│   │   │   └── data-quality.ts
+│   │   ├── utils/
+│   │   └── index.ts
+│   └── package.json
+│
+├── data/
+│   └── service-usage.json
+│
+├── tests/
+│   ├── normalizer.test.ts
+│   ├── aggregator.test.ts
+│   └── insights.test.ts
+│
+├── package.json
+├── README.md
+└── PLAN.md
+```
+
+## **7.3 API design**
+
+We only need a few endpoints.
+
+| Endpoint                | Purpose                               |
+| ----------------------- | ------------------------------------- |
+| `GET /api/overview`     | Summary KPIs and operational insights |
+| `GET /api/services`     | Service-level aggregated metrics      |
+| `GET /api/trends`       | Daily latency, errors and traffic     |
+| `GET /api/data-quality` | Data-quality findings                 |
+| `GET /api/health`       | Application health check              |
+
+Example:
+
+```
+GET /api/overview?from=2026-10-01&to=2026-10-30
+```
+
+Example response structure:
+
+```
+{
+  "summary": {
+    "serviceCount": 8,
+    "degradingServices": 1,
+    "totalRequests": 44133921,
+    "totalErrors": 167073,
+    "errorRate": 0.3786,
+    "worstP95": {
+      "service": "search",
+      "value": 1389
+    }
+  },
+  "insights": [
+    {
+      "service": "search",
+      "severity": "high",
+      "type": "performance_degradation",
+      "message": "Error rate and latency increased significantly",
+      "recommendedAction": "Investigate regional performance"
+    }
+  ]
+}
+```
+
+The response above illustrates the intended structure. The actual API must derive values dynamically from the filtered, validated dataset.
+
+## **7.4 Data processing rules**
+
+This is where we demonstrate engineering quality.
+
+| Processing step        | Rule                                                                              |
+| ---------------------- | --------------------------------------------------------------------------------- |
+| Validation             | Validate types, dates and required fields                                         |
+| Service normalization  | Trim and lowercase service names                                                  |
+| Exact duplicates       | Remove identical records                                                          |
+| Conflicting duplicates | Quarantine all records sharing a conflicting normalized date/service key          |
+| Missing latency        | Keep traffic and error metrics; exclude missing latency from latency calculations |
+| Negative costs         | Exclude invalid costs from financial totals                                       |
+| Missing records        | Report missing service/date combinations                                          |
+| Error rate             | Sum errors / sum requests × 100                                                   |
+| Latency                | Preserve daily p95; never claim an average of p95 values is an overall p95        |
+| Cost                   | Sum only valid non-negative costs                                                 |
+
+One particularly important engineering detail:
+
+**Do not average daily error percentages to calculate an overall error rate.**
+
+For example:
+
+\\[ \text{Error Rate} = \frac{\sum \text{Errors}}{\sum \text{Requests}}\times100 \\]
+
+This produces a request-weighted result rather than treating a low-traffic day and a high-traffic day equally.
+
+Also, daily p95 values cannot be combined into a mathematically correct 30-day p95 without the underlying latency distributions or appropriate histogram data.
+
+## **7.5 Operational insight rules**
+
+We don't need machine learning or an LLM to identify these problems.
+
+Simple deterministic rules are more transparent and appropriate.
+
+Recommended initial rules:
+
+| Condition                                                            | Result                          |
+| -------------------------------------------------------------------- | ------------------------------- |
+| Last 7-day error rate increases substantially versus previous 7 days | Deterioration candidate         |
+| Error rate and latency both increase substantially                   | Higher-confidence deterioration |
+| Service has the highest latency in the fleet                         | Performance review              |
+| Missing records                                                      | Data completeness warning       |
+| Invalid cost                                                         | Financial data warning          |
+| Insufficient observations                                            | Unknown status                  |
+
+For the Search service, the comparison between October 17–23 and October 24–30 shows:
+
+- Error rate: approximately 0.84% → 2.70%.
+- Average daily p95: approximately 331 ms → 1,059 ms.
+
+That is approximately a 3.2× increase in both signals.
+
+The application should identify this as a high-priority deterioration candidate.
+
+These are heuristic detection rules, not contractual SLO violations. Thresholds should eventually be configurable per service.
+
+# **8. Interaction design**
+
+The dashboard should be interactive, but every interaction must serve an operational purpose.
+
+| Interaction            | Expected behaviour                           |
+| ---------------------- | -------------------------------------------- |
+| Service filter         | Filter all dashboard sections                |
+| Date range             | Recalculate KPIs and trends                  |
+| Search                 | Find a service                               |
+| Click attention item   | Open service detail drawer                   |
+| Click chart legend     | Show/hide a service                          |
+| Click service row      | Show historical performance                  |
+| Sort table             | Sort by errors, latency or cost              |
+| Data quality indicator | Show affected records and handling decisions |
+
+### **Service detail drawer**
+
+When someone clicks Search, don't send them to another page.
+
+Open a side drawer with:
+
+1. Service name and region.
+2. Current operational status.
+3. Latest metrics.
+4. Previous-period comparison.
+5. Error-rate chart.
+6. Latency chart.
+7. Traffic and cost.
+8. Recommended investigation steps.
+9. Relevant data-quality warnings.
+
+This is how we reduce the need to navigate across multiple screens.
+
+# **9. Testing strategy**
+
+We don't need 50 tests for this assignment.
+
+But the tests we write should demonstrate that we understand the risks.
+
+| Test                           | What it verifies                                                      |
+| ------------------------------ | --------------------------------------------------------------------- |
+| Duplicate detection            | Exact duplicates don't inflate metrics                                |
+| Service normalization          | `Payments-API` and `payments-api` are recognized as the same identity |
+| Conflicting duplicate handling | Conflicting records are quarantined                                   |
+| Error rate calculation         | Weighted calculation is correct                                       |
+| Missing p95                    | Null latency doesn't corrupt averages                                 |
+| Negative cost                  | Invalid cost is excluded                                              |
+| Insight detection              | Search deterioration is identified                                    |
+| Missing service-day            | Missing records aren't interpreted as zero traffic                    |
+
+The most valuable tests are around the aggregation and normalization functions.
+
+# **10. What we should NOT build**
+
+This is equally important because the assignment is time-boxed.
+
+Avoid:
+
+- Authentication and user management.
+- Database setup.
+- Complex microservices.
+- AI-based anomaly detection.
+- WebSocket updates.
+- Real-time monitoring infrastructure.
+- Separate pages for every service.
+- Excessive chart types.
+- Unnecessary animations.
+- Complicated state management.
+
+The goal is a polished, understandable, working application.
+
+# **11. Implementation timeline — 60 minutes**
+
+**Execution plan**
+
+60 minutes
+
+Progress
+
+**0/6 completed**
+
+**Understand data and establish rules**
+
+0–5 min
+
+Inspect schema, identify anomalies, define calculations.
+
+**Build backend and API**
+
+5–15 min
+
+Express endpoints, normalization and aggregation.
+
+**Build dashboard layout**
+
+15–30 min
+
+Header, KPI cards, attention panel and service table.
+
+**Add charts and interactions**
+
+30–40 min
+
+Trend charts, service filtering, date range and details drawer.
+
+**Data quality and tests**
+
+40–50 min
+
+Anomaly handling, aggregation tests and API verification.
+
+**Polish and submit**
+
+50–60 min
+
+README, screenshots, one-command startup and GitHub push.
+
+If time runs short, prioritize:
+
+1. API works.
+2. Dashboard renders actual data.
+3. Service filtering works.
+4. Search degradation is detected.
+5. Data-quality handling is documented.
+6. At least two meaningful tests pass.
+
+The optional date filter and cost visualization can come later.
+
+# **12. Submission strategy**
+
+The reviewer explicitly says that an engineer reads every submission.
+
+Therefore, the README matters almost as much as the dashboard.
+
+I recommend this structure:
+
+```
+# ServicePulse
+
+Operational intelligence dashboard for eight services.
+
+## Problem
+Operations leads need to identify service degradation
+and prioritize investigation within ten minutes.
+
+## Features
+- Operational overview
+- Service-level filtering
+- Performance trends
+- Degradation detection
+- Data quality reporting
+- Service-level investigation
+
+## Data handling
+Document every identified anomaly and its treatment.
+
+## Tech stack
+React, TypeScript, Express, Recharts.
+
+## Run locally
+npm install
+npm run dev
+
+## Tests
+npm test
+
+## Architecture
+Explain the data processing pipeline.
+
+## Known limitations
+Explain what the dataset cannot tell us.
+
+## What I would improve
+Mention one concrete improvement.
+```
+
+### **The one thing I would say I'd change**
+
+I would write:
+
+> If I had more time, I would introduce configurable service-level objectives (SLOs) and service ownership metadata. This would allow the dashboard to move beyond relative anomaly detection and prioritize issues using actual business impact, reliability targets and accountable engineering teams.
+
+This is a strong answer because it demonstrates that you understand the limitations of the supplied dataset.
+
+# **13. External design references**
+
+I recommend studying these before implementing the UI. Don't copy their interfaces; understand why their design decisions work.
+
+[OpenTelemetry and Grafana Labs: What’s new and what’s next | Grafana Labs](https://images.openai.com/static-rsc-4/SWcqppP-KVvwaQ1joIFlLqYZiPDf2ypCZCZo2kySM2ui7T0_FYo1mX6TW3yrIV5gg7uGBM8f2qYUXwZ9fVNGh1C3_aSnfbBKMGarHu9bAF24tCfFXPPSf2bLWtcg8osXgWRCjDzpQVVUNwyz9tMCOFlBgtVI4RrPVynUeiZznwM?purpose=inline)
+
+**Grafana**
+
+Study service monitoring, time-series charts, thresholds, and dashboard hierarchy.
+
+[Dashboard design best practices](https://grafana.com/docs/grafana/latest/visualizations/dashboards/build-dashboards/best-practices/?utm_source=chatgpt.com)
+
+[Prioritize and promote service observability best practices with Scorecards | Datadog](https://images.openai.com/static-rsc-4/VmFeoab6MN8E9Z3PyNiFabFrqoQ2JOYC9uRCoGBR_fH1vzRUNVxVZldb3_Ha7x4o63a3wzdT-7wGxQtQncAMRjs19nUkbunHWppHvz6Knsq0IU1QCZF8GavuB_d25K3CDICQZOtZyZLVZGSFVVpmB1Z_Qc_UinO5anf0CtzrBoY?purpose=inline)
+
+**Datadog**
+
+Study service health, operational alerts, and service-level visibility.
+
+[Datadog](https://www.datadoghq.com/?utm_source=chatgpt.com)
+
+[Consume service levels | New Relic Documentation](https://images.openai.com/static-rsc-4/GwuvEZHLoBx8Hp3ke_r3bu3uKTnP9MVrh-C9jho4iUVI3e5alzykduDQIOn8z0Iy9ZvW3z9ajUZbwC4WYHNtkQlCa8fhhwq9gpbOMZIUIkj888nQBdnGq4KKwoDqk49beuR4Vk4PXABhoQMWJIgYIDsxmvppWIhjlyidMHERc0Y?purpose=inline)
+
+**New Relic**
+
+Study performance metrics, error rates, latency and service investigation.
+
+[New Relic](https://newrelic.com/?utm_source=chatgpt.com)
+
+[Filters – Linear Docs](https://images.openai.com/static-rsc-4/kM17H2pW1QL9peR_txjARF8vPyPmDMBj6fFcY4S1eOdf4BkrMcrpK3a4y278DM3cUqIPyY70Is64U1TpTi6J3r_RNg1QwjR_nfa8S5Ow_cVGbYsyq13zGBq-OpgQ7Jhz0CgrJeB-gcHRR9jrSmOHgIX_5ixjl7gjJWW58UVkHaw?purpose=inline)
+
+**Linear**
+
+Study clean information hierarchy, issue prioritization and minimal visual clutter.
+
+[Linear](https://linear.app/?utm_source=chatgpt.com)
+
+Useful foundational reading:
+
+- [Google SRE — Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/?utm_source=chatgpt.com)
+- [Grafana — Alerting Best Practices](https://grafana.com/docs/grafana/latest/alerting/guides/best-practices/?utm_source=chatgpt.com)
+- [Grafana — Dashboard Design Principles](https://grafana.com/blog/getting-started-with-grafana-best-practices-to-design-your-first-dashboard/?utm_source=chatgpt.com)
+- [Nielsen Norman Group — Progressive Disclosure](https://www.nngroup.com/articles/progressive-disclosure/?utm_source=chatgpt.com)
+
+# **14. Final product decision**
+
+If I were reviewing this take-home, these are the things I would look for:
+
+| Evaluation         | What our submission should demonstrate               |
+| ------------------ | ---------------------------------------------------- |
+| Product thinking   | Correctly understands the Operations Lead            |
+| Data understanding | Finds the Search degradation                         |
+| Engineering        | Handles duplicates, missing values and invalid costs |
+| Visualization      | Uses charts only where they add value                |
+| UX                 | Prioritizes attention and next steps                 |
+| Architecture       | Separates processing from presentation               |
+| Testing            | Verifies aggregation and anomaly detection           |
+| Communication      | Documents decisions and limitations                  |
+
+**My strongest recommendation:** Spend more time on the attention panel and data correctness than on adding extra charts.
+
+A beautiful dashboard that displays 30 days of metrics but fails to identify Search's deterioration is a weaker submission than a simpler dashboard that clearly tells the Operations Lead what needs investigating and why.
+
+# **Complete&#x20;**`PLAN.md`
+
+I've consolidated the implementation decisions into a standalone document below, suitable for placing in the repository before starting development.
+
+# ServicePulse — Product & Technical Implementation Plan
+
+## 1. Project Overview
+
+Build a full-stack operational dashboard that helps an Operations Lead understand the health, reliability, performance and cost of eight services across 30 days of usage data.
+
+The dashboard should enable an Operations Lead to identify deteriorating services, understand the evidence, prioritize investigation and make decisions within a 10-minute morning review.
+
+**Core product objective:** Transform imperfect service usage data into actionable operational intelligence.
+
+## 2. Primary User Persona
+
+**Primary persona:** Operations Lead / Technical Operations Manager.
+
+### Responsibilities
+
+- Monitor service reliability and performance.
+- Identify increasing error rates.
+- Detect latency degradation.
+- Monitor service expenditure.
+- Prioritize engineering investigations.
+- Communicate operational risks.
+
+### Primary questions
+
+1. Are all services operating normally?
+2. Which services are deteriorating?
+3. What is the operational impact?
+4. Which services need investigation first?
+5. Are service costs increasing?
+6. What should be investigated today?
+
+### UX objective
+
+The user should understand the most important operational problems without manually analyzing raw records or navigating multiple screens.
+
+## 3. Dataset Understanding
+
+Source: `service-usage.json`
+
+Expected data:
+
+- 30 days: October 1–30, 2026.
+- 8 services.
+- Daily service-level records.
+- Regions.
+- Request counts.
+- Error counts.
+- p95 latency.
+- Daily service expenditure.
+
+### Available metrics
+
+| Metric      | Purpose            |
+| ----------- | ------------------ |
+| Requests    | Traffic and demand |
+| Errors      | Reliability        |
+| Error rate  | Failure percentage |
+| p95 latency | Performance        |
+| Cost        | Expenditure        |
+| Region      | Operational scope  |
+
+Traffic, errors and latency provide three of Google's Four Golden Signals. Saturation is not available and must not be inferred.
+
+## 4. Identified Operational Findings
+
+### Search
+
+The clearest deterioration candidate.
+
+Comparison:
+
+- First seven days error rate: approximately 0.63%.
+- Last seven days error rate: approximately 2.70%.
+- First seven days average daily p95: approximately 239 ms.
+- Last seven days average daily p95: approximately 1,059 ms.
+
+Latest record:
+
+- 276,439 requests.
+- 9,911 errors.
+- 3.59% error rate.
+- 1,389 ms p95 latency.
+
+Recommended action: Investigate regional performance, recent changes and upstream dependencies.
+
+### Reports
+
+Persistent high latency.
+
+Latest record:
+
+- 1,022 ms p95.
+- 1.02% error rate.
+
+Recommended action: Review query performance, report workloads and downstream dependencies. Validate against the actual service latency objective.
+
+### Media Resize
+
+Relatively high latency.
+
+Latest p95: 431 ms.
+
+Recommended action: Monitor performance trends and investigate if deterioration continues.
+
+## 5. Data Quality Handling
+
+Identified problems:
+
+1. Exact duplicate Payments API record on October 12.
+2. Case inconsistency and conflicting duplicate key for Payments API on October 19.
+3. Missing Web Gateway record on October 19.
+4. Two null p95 latency values.
+5. Negative Search cost on October 9.
+
+### Handling strategy
+
+- Remove exact duplicates.
+- Normalize service identifiers.
+- Quarantine conflicting duplicate records.
+- Preserve null latency as unavailable.
+- Exclude invalid costs from cost calculations.
+- Identify missing service/date combinations.
+- Display data-quality warnings.
+- Never silently substitute missing values with zero.
+
+## 6. Dashboard Information Architecture
+
+### Section 1: Header and filters
+
+- Service Operations Overview.
+- Reporting period.
+- Service filter.
+- Search.
+- Last available data date.
+- Data-quality indicator.
+
+### Section 2: KPI cards
+
+Three primary KPIs:
+
+1. Number of deteriorating services.
+2. Overall request-weighted error rate.
+3. Worst observed daily p95 latency.
+
+KPI calculations must update according to the selected filters.
+
+### Section 3: Operational attention panel
+
+Prioritized findings containing:
+
+- Service name.
+- Priority.
+- Issue summary.
+- Supporting metrics.
+- Previous-period comparison.
+- Region.
+- Recommended investigation steps.
+
+Search should be the primary finding.
+
+### Section 4: Performance trends
+
+- Error-rate line chart.
+- p95 latency line chart.
+- Service selection.
+- Date selection.
+
+Keep different metric units in separate charts.
+
+### Section 5: Service health table
+
+Columns:
+
+- Service.
+- Region.
+- Status.
+- Requests.
+- Failed requests.
+- Error rate.
+- Latest p95.
+- Cost.
+- Trend.
+
+Allow sorting and filtering.
+
+### Section 6: Cost analysis
+
+- Cost by service.
+- Total valid expenditure.
+- Daily expenditure trend.
+
+### Section 7: Data quality
+
+- Exact duplicates.
+- Conflicting records.
+- Missing records.
+- Missing latency.
+- Invalid costs.
+
+## 7. UX Principles
+
+1. Information hierarchy: Critical issues appear before routine metrics.
+2. Progressive disclosure: Detailed information is available through service drawers.
+3. Action-oriented language: Explain what happened and what to investigate.
+4. Consistent visual semantics: Red for critical, amber for warnings, green for healthy and grey for unknown.
+5. Reduced cognitive load: Calculate metrics and comparisons automatically.
+6. Trustworthy insights: Separate facts, detected anomalies, suspected causes and recommendations.
+
+## 8. Technical Stack
+
+Frontend:
+
+- React.
+- TypeScript.
+- Vite.
+- Tailwind CSS.
+- Recharts.
+- Lucide icons.
+
+Backend:
+
+- Node.js.
+- Express.
+- TypeScript.
+- Zod.
+
+Testing:
+
+- Vitest.
+- API and data-processing tests.
+
+Data:
+
+- Supplied JSON.
+- In-memory processing.
+- No database required.
+
+## 9. Application Architecture
+
+JSON Dataset\
+→ Express API\
+→ Validation\
+→ Normalization\
+→ Duplicate Detection\
+→ Aggregation\
+→ Insight Detection\
+→ REST Responses\
+→ React Dashboard
+
+Keep processing logic independent of UI components.
+
+## 10. API Endpoints
+
+- GET /api/overview
+- GET /api/services
+- GET /api/trends
+- GET /api/data-quality
+- GET /api/health
+
+Support service filtering, date ranges and search.
+
+## 11. Data Processing Rules
+
+- Validate records before processing.
+- Normalize service names.
+- Remove exact duplicate records.
+- Quarantine conflicting date/service records.
+- Calculate error rate using total errors divided by total requests.
+- Exclude missing latency from latency calculations.
+- Never calculate a combined p95 by averaging daily p95 values and calling it a period p95.
+- Exclude negative costs.
+- Preserve missing data as unknown.
+- Detect missing service/date combinations.
+
+## 12. Operational Insight Engine
+
+Use deterministic, explainable rules.
+
+Compare the most recent seven days with the preceding seven days.
+
+Detect:
+
+- Increasing error rates.
+- Increasing latency.
+- Correlated performance and reliability deterioration.
+- Persistent high latency.
+- Missing service records.
+- Invalid expenditure.
+
+Use configurable thresholds where available.
+
+Do not claim SLO violations when SLO definitions are unavailable.
+
+Do not infer root causes from aggregate metrics.
+
+## 13. Interactions
+
+- Service filtering.
+- Date range filtering.
+- Search.
+- Sortable service table.
+- Clickable operational findings.
+- Service detail side drawer.
+- Trend chart selection.
+- Data-quality inspection.
+
+## 14. Testing
+
+Prioritize:
+
+- Exact duplicate handling.
+- Service normalization.
+- Conflicting duplicate detection.
+- Weighted error-rate calculation.
+- Null latency handling.
+- Negative cost handling.
+- Missing service-day detection.
+- Search deterioration detection.
+
+## 15. Project Structure
+
+Separate client and server.
+
+Keep:
+
+- UI components inside client.
+- API routes and controllers inside server.
+- Data normalization, aggregation and insights in independent services.
+- Tests in a dedicated tests directory.
+- Dataset in data.
+
+## 16. Execution Timeline
+
+| Time      | Work                                |
+| --------- | ----------------------------------- |
+| 0–5 min   | Inspect dataset and establish rules |
+| 5–15 min  | Backend and data processing         |
+| 15–30 min | Dashboard UI                        |
+| 30–40 min | Charts and interactions             |
+| 40–50 min | Data quality and tests              |
+| 50–60 min | Polish, README and GitHub           |
+
+## 17. Acceptance Criteria
+
+- Application starts using one command.
+- API serves the supplied data.
+- Dashboard renders real data.
+- Three primary KPIs work.
+- Service filter works.
+- Search degradation is detected.
+- Data-quality issues are handled and documented.
+- Charts represent correct metrics.
+- Service table is sortable.
+- At least two meaningful tests pass.
+- README explains setup, architecture and data decisions.
+- Repository contains no secrets or employer code.
+
+## 18. Scope Exclusions
+
+Do not implement:
+
+- Authentication.
+- Database persistence.
+- Real-time streaming.
+- AI-based anomaly detection.
+- Complex microservices.
+- External monitoring integrations.
+- Unnecessary navigation or multiple dashboard pages.
+
+## 19. Future Improvements
+
+If more time is available:
+
+1. Configurable SLOs per service.
+2. Service ownership and escalation metadata.
+3. Incident management integration.
+4. Historical anomaly tracking.
+5. Cost forecasting.
+6. Automated operational reports.
+
+## 20. What I Would Change With More Time
+
+Introduce configurable service-level objectives and service ownership metadata.
+
+This would allow the dashboard to prioritize operational issues based on actual business impact, reliability objectives and accountable engineering teams instead of relying solely on relative historical trends.
+
+---
+
+**Final product principle:**
+
+The dashboard should not merely show what happened.
+
+It should help the Operations Lead understand what changed, why it matters, where to focus and what to investigate next.
+
+## **My recommendation for the next step**
+
+Before coding, I would lock this plan and implement in this order: **data-processing engine → API → dashboard's attention panel → KPI cards → charts → service table → testing.**
+
+Don't start with the cards or graphs. The quality of the insight engine is what will make this dashboard stand out.
