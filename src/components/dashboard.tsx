@@ -227,7 +227,7 @@ export default function Dashboard({ records, quality }: Props) {
         <div><div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#edf4f5] text-[#4d7880]"><Activity size={16}/></span><h2 id="health-title" className="font-semibold tracking-[-.02em]">Service observations</h2></div>
           <p className="mt-1.5 text-xs text-[#7a8780]">{serviceData.length} services · aggregates for the selected period</p>
         </div>
-        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#7a8780]"><CircleHelp size={13}/>Observed describes data availability, not service health</span>
+        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#7a8780]"><CircleHelp size={13}/>Coverage describes data availability, not service health</span>
       </div>
       <div className="border-b border-[#edf0ed] bg-[#fbfcfb] px-5 py-3 sm:px-6">
         <p className="text-xs font-semibold text-[#526159]">Coverage guide</p>
