@@ -3,7 +3,7 @@ import { Activity, AlertTriangle, ArrowUpRight, ArrowUpDown, CalendarDays, Check
 import { useMemo, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts';
 import {
-  compareWindows, completeDailySeries, detectAttentionServices, filterRecords, spendStats,
+  completeDailySeries, detectAttentionServices, filterRecords, spendStats,
   type DataQuality, type ServiceRecord,
 } from '@/lib/service-data';
 
