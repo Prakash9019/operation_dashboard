@@ -29,4 +29,11 @@ describe('dashboard data quality interaction contract', () => {
     expect(source).toContain('It does not by itself indicate service downtime.');
   });
 
+  it('shows the count of unknown services in the operational attention badge', () => {
+    const source = readFileSync(new URL('../components/dashboard.tsx', import.meta.url), 'utf8');
+    expect(source).toContain("unknownServiceCount > 0 ?");
+    expect(source).toContain("${unknownServiceCount} services unknown");
+    expect(source).toContain("service(s) remain Unknown");
+  });
+
 });
