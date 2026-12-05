@@ -271,15 +271,7 @@ export default function Dashboard({ records, quality }: Props) {
         <span className="inline-flex items-center gap-1.5 text-[11px] text-[#7a8780]"><CircleHelp size={13}/>Health and data coverage are assessed separately</span>
       </div>
       <div className="border-b border-[#edf0ed] bg-[#fbfcfb] px-5 py-3 sm:px-6">
-        <p className="text-xs font-semibold text-[#526159]">Coverage guide</p>
-        <div className="mt-2 grid gap-2 text-xs text-[#65736b] sm:grid-cols-2 xl:grid-cols-3">
-          <p><strong className="text-[#39745c]">Observed</strong> — a usable record exists for every selected day and the latest p95 is present.</p>
-          <p><strong className="text-[#8b6b2c]">Stale</strong> — the latest usable record is earlier than the selected end date.</p>
-          <p><strong className="text-[#8b6b2c]">Incomplete</strong> — one or more selected service-days have no usable record.</p>
-          <p><strong className="text-[#a45739]">Conflicted</strong> — multiple different source rows share the same service/date; all are excluded.</p>
-          <p><strong className="text-[#8b6b2c]">Latency missing</strong> — traffic row exists, but its p95 value is null.</p>
-          <p><strong className="text-[#8b6b2c]">No data</strong> — no usable row exists for this service in the selected range.</p>
-        </div>
+        <p className="text-xs text-[#65736b]"><strong>Coverage states:</strong> Observed = complete usable daily records with p95; Stale = latest record before range end; Incomplete = missing service-days; Conflicted = source rows quarantined; Latency missing = p95 is null; No data = no usable records.</p>
       </div>
       <div className="overflow-x-auto"><table className="w-full min-w-[1190px] border-collapse text-left"><thead><tr className="border-b border-[#edf0ed] bg-[#fafbfa]">
         <th className="px-5 py-3">{sortButton('Service','service')}</th>
