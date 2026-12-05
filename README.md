@@ -21,8 +21,8 @@ Run `npm test` for processing tests, `npm run build` for a production build, and
 - Separate service-health assessment (high/watch/no alert trigger/unknown) and data-coverage state (observed/stale/incomplete/conflicted/latency missing/no data).
 - Expandable alert-rule explanation and an explicit comparison-window note next to the KPIs.
 - Daily error-rate or p95 trend with explicit gaps for missing service-days and null latency.
-- Service table distinguishes observed, missing, stale/incomplete, latency-unavailable and conflicted coverage.
-- Expandable data-quality findings.
+- Service table separates service health from data coverage, and lists simultaneous data-quality findings per service.
+- Priority actions lists each service once; the operational banner stays a fleet summary, and the expandable data-quality evidence drawer holds raw source details.
 
 ## Data quality and handling
 The source has 241 rows, eight normalized service identifiers and 30 dates. Names are trimmed and lowercased before grouping.
@@ -58,8 +58,8 @@ The supplied dataset is compared over October 17–23 versus October 24–30. Fo
 ## Limitations
 The source has no SLOs, saturation, deployment history, dependency traces, cost invoices or service ownership. Insights are limited to the supplied historical sample. This take-home loads the supplied JSON in the Next.js server page; a separate API route is not required for the static dataset.
 
-## Tests
-The Vitest suite covers duplicate removal, conflict quarantine, calendar validation, missing/null gaps, negative costs, weighted error rate, threshold behavior, insufficient observations, spend coverage and filtering.
+## Tests and CI
+`npm test` runs the Vitest data-integrity suite and an accessible-markup contract test for the expandable data-quality panel. `npm run build` verifies the production Next.js build. GitHub Actions runs both commands for pull requests and pushes to `main`.
 
 
 ## Service health and data coverage labels in the service table
@@ -72,4 +72,4 @@ Service health and data coverage answer different questions. Health is based on 
 - **Latency missing:** a row exists but its p95 field is null.
 - **No data:** no usable rows exist for the service in the selected range.
 
-Each row also reports the number of observed/missing days and the latest available observation date. If a range contains a conflict, the conflict is called out separately in the row detail and in Data quality.
+Each row reports observed-day coverage and the latest available observation date. The primary coverage label remains concise, while additional findings list overlapping conditions (conflicts, missing service-days, stale latest observation, null latest p95 and provisional error counts) instead of hiding them behind the primary label.
