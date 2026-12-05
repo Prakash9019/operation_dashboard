@@ -20,12 +20,14 @@ Run `npm test` for processing tests, `npm run build` for a production build, and
 - Expandable data-quality findings.
 
 ## Data quality and handling
-The source has 241 rows, eight service identifiers and 30 dates.
+The source has 241 rows, eight normalized service identifiers and 30 dates. Names are trimmed and lowercased before grouping.
 - Removes one exact duplicate Payments API row on October 12.
 - Quarantines both conflicting normalized Payments API rows on October 19; neither is reassigned to Web Gateway.
+- Payments API has 32 source rows: one exact duplicate is removed and both October 19 conflict rows are quarantined, leaving 29 usable observations. The two conflicting rows are not resolved by selecting one record for the `(date, service)` key.
 - Distinguishes the conflicted Payments API service-day from the missing Web Gateway service-day on October 19.
 - Preserves null p95 (Media Resize October 5, Auth API October 15) while retaining traffic and errors.
 - Excludes Search's negative October 9 cost from spend only.
+- Integer and decimal JSON cost values are both handled as JavaScript numbers; values are explicitly normalized with `Number()` during record loading.
 - Flags errors greater than requests without silently correcting them.
 - Validates calendar dates and sorts usable records chronologically.
 
@@ -39,10 +41,10 @@ The source has 241 rows, eight service identifiers and 30 dates.
 
 ## Insight rules
 The supplied dataset is compared over October 17–23 versus October 24–30.
-- High priority requires both error rate at least 2× baseline and above 1%, plus mean daily p95 up at least 50%.
+- High priority requires both error rate at least 2× baseline and above 1%, plus median observed daily p95 up at least 50%.
 - Watch requires either deterioration signal.
 - Insufficient observations produce Unknown, not Healthy.
-- Persistent latency ranking requires at least 70% of expected daily p95 observations.
+- A comparison needs at least five of seven service-day observations and four non-null daily p95 values in each window. Persistent-latency ranking requires at least 70% of the expected daily p95 observations.
 - Thresholds are explicit configurable heuristics, not SLO violations or root-cause diagnoses.
 - When the selected range does not include both comparison windows, the UI says the comparison is unavailable rather than implying all clear.
 

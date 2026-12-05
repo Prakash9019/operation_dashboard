@@ -1,9 +1,9 @@
 "use client";
 import { Activity, AlertTriangle, ArrowUpRight, ArrowUpDown, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, Database, Filter, Gauge, Search, ShieldAlert, WalletCards, TrendingUp, Minus } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts';
+import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts';
 import {
-  completeDailySeries, detectAttentionServices, filterRecords, spendStats,
+  completeDailySeries, compareWindows, DEFAULT_ATTENTION_RULES, detectAttentionServices, filterRecords, spendStats,
   type DataQuality, type ServiceRecord,
 } from '@/lib/service-data';
 
@@ -72,12 +72,14 @@ export default function Dashboard({ records, quality }: Props) {
   const [ascending, setAscending] = useState(false);
 
   const services = useMemo(() => [...new Set(records.map((row) => row.service))].sort(), [records]);
+  const tableServices = useMemo(() => services.filter((name) => service === 'all' || name === service), [services, service]);
   const visible = useMemo(() => filterRecords(records, { service, from, to }), [records, from, to, service]);
   const serviceAttention = useMemo(() => detectAttentionServices(records.filter((row) => service === 'all' || row.service === service)), [records, service]);
+  const datasetPersistentLatency = useMemo(() => detectAttentionServices(records).persistentLatency, [records]);
   const requests = visible.reduce((sum, row) => sum + row.requests, 0);
   const errors = visible.reduce((sum, row) => sum + row.errors, 0);
   const errorRate = requests ? errors / requests : 0;
-  const spend = spendStats(visible, services.length * dateRange(from, to).length);
+  const spend = spendStats(visible, tableServices.length * dateRange(from, to).length);
   const averageSpend = spend.averageReportedDailySpend;
   const selected = selectedService || null;
   const selectedRows = selected ? visible.filter((row) => row.service === selected) : [];
@@ -85,7 +87,6 @@ export default function Dashboard({ records, quality }: Props) {
   const selectedErrors = selectedRows.reduce((sum, row) => sum + row.errors, 0);
   const selectedLatest = selectedRows.at(-1);
 
-  const tableServices = useMemo(() => services.filter((name) => service === 'all' || name === service), [services, service]);
   const serviceData = useMemo(() => tableServices.map((name) => {
     const rows = visible.filter((row) => row.service === name);
     const req = rows.reduce((sum, row) => sum + row.requests, 0);
@@ -118,10 +119,21 @@ export default function Dashboard({ records, quality }: Props) {
   const current = comparison.comparison;
   const enoughComparisonData = service === 'all' ? serviceAttention.comparisons.some((item) => item.status === 'high' || item.status === 'watch') || serviceAttention.comparisons.every((item) => item.status !== 'unknown') : baseline.observations >= 5 && current.observations >= 5 && baseline.latencyObservations >= 4 && current.latencyObservations >= 4;
   const primary = serviceAttention.primaryDeterioration;
-  const persistent = serviceAttention.persistentLatency;
+  const persistent = service === 'all' || datasetPersistentLatency?.service === service ? datasetPersistentLatency : null;
   const selectedCoverage = service === 'all' ? 'available' : serviceAttention.comparisons.find((item) => item.service === service)?.status ?? 'unknown';
   const attentionSignals = serviceAttention.comparisons.filter((item) => item.status === 'high' || item.status === 'watch');
   const attentionCount = attentionSignals.length;
+  const reviewServiceNames = [...new Set([...attentionSignals.map((item) => item.service), ...(persistent ? [persistent.service] : [])])];
+  const reviewServiceCount = reviewServiceNames.length;
+  const bannerIsUnknown = !comparisonAvailable || !enoughComparisonData || selectedCoverage === 'unknown';
+  const allClear = !bannerIsUnknown && reviewServiceCount === 0;
+  const bannerTone = bannerIsUnknown ? 'border-[#e1e7e2] bg-[#f7f9f7]' : allClear ? 'border-[#cbe4d3] bg-[#f2faf4]' : primary?.status === 'high' ? 'border-[#efc7b8] bg-[#fff5ef]' : 'border-[#f1d7c9] bg-[#fff8f3]';
+  const bannerIconTone = bannerIsUnknown ? 'bg-[#eef1ef] text-[#68766e]' : allClear ? 'bg-[#e2f3e8] text-[#287453]' : primary?.status === 'high' ? 'bg-[#ffe3d6] text-[#b33f23]' : 'bg-[#fff0dd] text-[#a76b27]';
+  const bannerBadgeTone = bannerIsUnknown ? 'border-[#dfe6e1] text-[#68766e]' : allClear ? 'border-[#cbe4d3] text-[#287453]' : primary?.status === 'high' ? 'border-[#efc7b8] text-[#a13a23]' : 'border-[#f0d3ac] text-[#916126]';
+  const chartThresholdService = selectedService || (service === 'all' ? null : service);
+  const chartP95Threshold = chartThresholdService && comparisonAvailable
+    ? compareWindows(records, chartThresholdService).baseline.medianDailyP95
+    : null;
   
   const prevFrom = '2026-10-17'; const prevTo = '2026-10-23';
   const lastFrom = '2026-10-24'; const lastTo = '2026-10-30';
@@ -137,8 +149,6 @@ export default function Dashboard({ records, quality }: Props) {
   const priorSpend = spendFor(previousKpiRows); const currentSpend = spendFor(currentKpiRows);
   const rateDelta = priorRate !== null && priorRate > 0 && currentRate !== null ? ((currentRate - priorRate) / priorRate) * 100 : null;
   const spendDelta = priorSpend !== null && priorSpend > 0 && currentSpend !== null ? ((currentSpend - priorSpend) / priorSpend) * 100 : null;
-  const serviceNames = attentionSignals.map((item) => item.service);
-
   const onSort = (key: SortKey) => { if (sortKey === key) setAscending(!ascending); else { setSortKey(key); setAscending(false); } };
   const sortButton = (label: string, key: SortKey) => <button className="inline-flex items-center gap-1 text-left text-[11px] font-semibold uppercase tracking-[.07em] text-[#77847d] hover:text-[#26343c]" onClick={() => onSort(key)}>{label}<ArrowUpDown size={12}/></button>;
 
@@ -157,14 +167,14 @@ export default function Dashboard({ records, quality }: Props) {
       </div>
     </div>
 
-    <section className="relative mt-6 overflow-hidden rounded-2xl border border-[#f1d7c9] bg-[#fff8f3] p-5 sm:p-6" aria-labelledby="attention-title">
+    <section className={`relative mt-6 overflow-hidden rounded-2xl border p-5 sm:p-6 ${bannerTone}`} aria-labelledby="attention-title">
       <div className="relative flex flex-wrap items-start justify-between gap-5">
-        <div className="flex max-w-3xl gap-4"><span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#ffe7d9] text-[#b74b26]"><ShieldAlert size={20}/></span><div><div className="flex flex-wrap items-center gap-2"><p className="text-[11px] font-bold uppercase tracking-[.14em] text-[#a45739]">Operational attention</p><span className="rounded-full border border-[#f0cbb8] px-2 py-0.5 text-[10px] font-semibold text-[#9e5031]">{comparisonAvailable ? attentionCount + ' services to review' : 'Comparison unavailable'}</span></div><h2 id="attention-title" className="mt-1 text-lg font-semibold tracking-[-.02em]">{!comparisonAvailable ? 'The selected range does not include both comparison windows.' : !enoughComparisonData || selectedCoverage === 'unknown' ? 'Insufficient observations to assess this comparison.' : primary ? `${serviceName(primary.service)} needs investigation.` : 'No service meets the configured deterioration rules.'}</h2><p className="mt-1.5 text-sm leading-relaxed text-[#6c625d]">{!comparisonAvailable ? 'The fixed comparison is October 17–23 versus October 24–30. Select a range that contains both windows to review it; this is not an all-clear state.' : primary ? `${serviceName(primary.service)}: error rate ${pct(primary.baseline.errorRate)} → ${pct(primary.current.errorRate)}; mean daily p95 ${Math.round(primary.baseline.meanDailyP95 ?? 0)} → ${Math.round(primary.current.meanDailyP95 ?? 0)} ms. Investigate recent changes and regional dependencies; no root cause is established.` : enoughComparisonData ? 'No service crossed the configured relative thresholds. Continue routine monitoring and review persistent latency separately.' : 'Some services lack enough observations for a reliable comparison.'}</p></div></div>
+        <div className="flex max-w-3xl gap-4"><span className={`mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl ${bannerIconTone}`}>{allClear ? <Check size={20}/> : <ShieldAlert size={20}/>}</span><div><div className="flex flex-wrap items-center gap-2"><p className="text-[11px] font-bold uppercase tracking-[.14em] text-[#a45739]">Operational attention</p><span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${bannerBadgeTone}`}>{comparisonAvailable ? reviewServiceCount + ' services to review' : 'Comparison unavailable'}</span></div><h2 id="attention-title" className="mt-1 text-lg font-semibold tracking-[-.02em]">{!comparisonAvailable ? 'The selected range does not include both comparison windows.' : !enoughComparisonData || selectedCoverage === 'unknown' ? 'Insufficient observations to assess this comparison.' : allClear ? 'All clear.' : primary ? `${serviceName(primary.service)} needs investigation.` : persistent ? `${serviceName(persistent.service)} remains a persistent latency concern.` : 'A service needs review.'}</h2><p className="mt-1.5 text-sm leading-relaxed text-[#6c625d]">{!comparisonAvailable ? 'The fixed comparison is October 17–23 versus October 24–30. Select a range that contains both windows to review it; this is not an all-clear state.' : primary ? `${serviceName(primary.service)}: weighted error rate ${pct(primary.baseline.errorRate)} → ${pct(primary.current.errorRate)}; median observed daily p95 ${Math.round(primary.baseline.medianDailyP95 ?? 0)} → ${Math.round(primary.current.medianDailyP95 ?? 0)} ms. Review ${serviceName(primary.service)} deploys and dependencies since Oct 24; the dataset does not establish a cause.${service === 'all' && persistent ? ` ${serviceName(persistent.service)} remains the persistent latency concern at a median ${Math.round(persistent.median ?? 0)} ms.` : ''}` : enoughComparisonData && persistent ? `Median observed daily p95 is ${Math.round(persistent.median ?? 0)} ms across ${persistent.observations} observations.${service === 'all' ? ' This is a persistent concern, not a newly detected deterioration.' : ' Compare with the service objective.'}` : enoughComparisonData ? 'No service crossed the configured relative thresholds.' : 'Some services lack enough observations for a reliable comparison.'}</p></div></div>
       </div>
     </section>
 
     <section className="mt-5 grid gap-3 sm:grid-cols-3" aria-label="Key operational indicators">
-      <Kpi icon={<AlertTriangle size={17}/>} label="Services needing attention" value={comparisonAvailable ? String(attentionCount) : '—'} detail={comparisonAvailable ? (serviceNames.length ? serviceNames.map(serviceName).join(' · ') : 'No threshold triggered') : 'Comparison unavailable'} accent="orange"/>
+      <Kpi icon={<AlertTriangle size={17}/>} label="Services needing attention" value={comparisonAvailable ? String(reviewServiceCount) : '—'} detail={comparisonAvailable ? (reviewServiceNames.length ? reviewServiceNames.map(serviceName).join(' · ') : 'No threshold or persistent latency concern') : 'Comparison unavailable'} accent="orange"/>
       <Kpi icon={<Activity size={17}/>} label="Weighted error rate" value={requests ? pct(errorRate) : 'Unavailable'} detail={`${number(errors)} errors / ${number(requests)} requests in selected range`} accent="green"
         delta={rateDelta === null ? null : { label: `${rateDelta > 0 ? '+' : ''}${rateDelta.toFixed(1)}% vs previous 7 days`, adverse: rateDelta > 0 }}/>
       <Kpi icon={<WalletCards size={17}/>} label="Average reported daily spend" value={averageSpend === null ? 'Unavailable' : money(averageSpend)} detail={`${spend.validCostRows}/${spend.expectedCostRows} expected service-day costs · ${(spend.coverage * 100).toFixed(1)}% coverage`} accent="blue"
@@ -179,6 +189,8 @@ export default function Dashboard({ records, quality }: Props) {
         <div className="mt-5 h-[280px] w-full" aria-label={`${metric === 'errorRate' ? 'Error rate' : 'p95 latency'} trend chart`}>
           {chartRows.length ? <ResponsiveContainer width="100%" height="100%"><LineChart data={chartRows} margin={{ top: 5, right: 12, left: 0, bottom: 0 }}>
             <CartesianGrid vertical={false} stroke="#edf0ed" strokeDasharray="3 4"/><XAxis dataKey="date" tickFormatter={shortDate} tickLine={false} axisLine={false} tick={{ fill: '#87938c', fontSize: 11 }} minTickGap={28}/><YAxis tickFormatter={(value) => metric === 'errorRate' ? `${(value * 100).toFixed(value < .01 ? 2 : value < .1 ? 1 : 0)}%` : `${value}`} tickLine={false} axisLine={false} width={48} tick={{ fill: '#87938c', fontSize: 11 }} domain={['auto','auto']}/><Tooltip labelFormatter={(value) => shortDate(String(value))} formatter={(value, name) => [value == null ? 'Unavailable' : metric === 'errorRate' ? pct(Number(value)) : `${number(Number(value))} ms`, serviceName(String(name))]} contentStyle={{ border: '1px solid #e6e9e7', borderRadius: 10, fontSize: 12 }}/><Legend iconType="circle" iconSize={7} wrapperStyle={{ paddingTop: 16, fontSize: 11, color: '#6f7c75' }}/>
+            {metric === 'errorRate' && <ReferenceLine y={DEFAULT_ATTENTION_RULES.minErrorRate} stroke="#b45734" strokeDasharray="5 4" label={{ value: '1% threshold', fill: '#a45739', fontSize: 10, position: 'insideTopRight' }}/>}
+            {metric === 'p95_ms' && chartP95Threshold !== null && <ReferenceLine y={chartP95Threshold * (1 + DEFAULT_ATTENTION_RULES.minLatencyIncrease)} stroke="#b45734" strokeDasharray="5 4" label={{ value: '50% above baseline', fill: '#a45739', fontSize: 10, position: 'insideTopRight' }}/>}
             {filteredServices.map((name) => <Line key={name} type="monotone" dataKey={name} name={name} stroke={colors[services.indexOf(name) % colors.length]} strokeWidth={selected ? 2.6 : 2} dot={false} activeDot={{ r: 4, strokeWidth: 0 }} connectNulls={false} isAnimationActive={false}/>)}</LineChart></ResponsiveContainer> : <div className="grid h-full place-items-center rounded-xl bg-[#fafbfa] text-sm text-[#7c8982]">No observations in this date range.</div>}
         </div>
         <div className="mt-3 flex items-center gap-2 border-t border-[#edf0ed] pt-3 text-[11px] text-[#77847d]"><CircleHelp size={13}/>{metric === 'p95_ms' ? 'Each point is an observed daily p95. Null and missing days are gaps; daily p95 values are not combined.' : 'Each point is daily errors divided by daily requests. Missing days are gaps.'}</div>
@@ -187,9 +199,9 @@ export default function Dashboard({ records, quality }: Props) {
       <section className="rounded-2xl border border-[#e6e9e7] bg-white p-5 shadow-[0_3px_14px_rgba(21,41,30,.025)] sm:p-6" aria-labelledby="focus-title">
         <div className="flex items-center justify-between"><div><div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#f1eef7] text-[#755a92]"><Search size={16}/></span><h2 id="focus-title" className="font-semibold tracking-[-.02em]">Signals to review</h2></div><p className="mt-1.5 text-xs text-[#7a8780]">Threshold-based, with coverage checks</p></div><span className="rounded-full bg-[#f4f2f7] px-2.5 py-1 text-xs font-semibold text-[#76658a]">{attentionCount}</span></div>
         <div className="mt-4 space-y-3">
-          {attentionSignals.map((item) => <button key={item.service} onClick={() => setSelectedService(item.service)} className="w-full rounded-xl border border-[#f0dfd6] bg-[#fffaf7] p-4 text-left transition hover:border-[#e6bfae]"><div className="flex items-start justify-between gap-2"><div><span className="text-[10px] font-bold uppercase tracking-[.12em] text-[#a45839]">{item.status === 'high' ? 'High priority' : 'Watch'}</span><h3 className="mt-1 font-semibold">{serviceName(item.service)}</h3></div><ArrowUpRight size={15} className="mt-1 text-[#9a6a57]"/></div><p className="mt-2 text-xs leading-relaxed text-[#6f625c]">Error rate {pct(item.baseline.errorRate)} → {pct(item.current.errorRate)}; mean daily p95 {Math.round(item.baseline.meanDailyP95 ?? 0)} → {Math.round(item.current.meanDailyP95 ?? 0)} ms.</p><p className="mt-2 text-[11px] font-medium text-[#9c5738]">Investigate recent changes and service dependencies; no cause is established.</p></button>)}
+          {attentionSignals.map((item) => <button key={item.service} onClick={() => setSelectedService(item.service)} className="w-full rounded-xl border border-[#f0dfd6] bg-[#fffaf7] p-4 text-left transition hover:border-[#e6bfae]"><div className="flex items-start justify-between gap-2"><div><span className="text-[10px] font-bold uppercase tracking-[.12em] text-[#a45839]">{item.status === 'high' ? 'High priority' : 'Watch'}</span><h3 className="mt-1 font-semibold">{serviceName(item.service)}</h3></div><ArrowUpRight size={15} className="mt-1 text-[#9a6a57]"/></div><p className="mt-2 text-xs leading-relaxed text-[#6f625c]">Weighted error rate {pct(item.baseline.errorRate)} → {pct(item.current.errorRate)}; median observed daily p95 {Math.round(item.baseline.medianDailyP95 ?? 0)} → {Math.round(item.current.medianDailyP95 ?? 0)} ms.</p><p className="mt-2 text-[11px] font-medium text-[#9c5738]">Investigate recent changes and service dependencies; no cause is established.</p></button>)}
           {attentionSignals.length === 0 && <p className="rounded-xl bg-[#f8faf8] p-4 text-sm text-[#748079]">{comparisonAvailable ? 'No service crossed the configured thresholds. Services with insufficient data are marked unknown.' : 'The fixed comparison is outside the selected reporting range.'}</p>}
-          {persistent && <button onClick={() => setSelectedService(persistent.service)} className="w-full rounded-xl border border-[#e8e7ed] bg-[#fbfafd] p-4 text-left transition hover:border-[#cbc5d7]"><span className="text-[10px] font-bold uppercase tracking-[.12em] text-[#76658a]">Persistent latency · {persistent.coverage.toFixed(0)}% coverage</span><h3 className="mt-1 font-semibold">{serviceName(persistent.service)}</h3><p className="mt-2 text-xs text-[#6e6875]">Mean observed daily p95: {Math.round(persistent.mean ?? 0)} ms across {persistent.observations} observations. Validate against its service objective.</p></button>}
+          {persistent && <button onClick={() => setSelectedService(persistent.service)} className="w-full rounded-xl border border-[#e8e7ed] bg-[#fbfafd] p-4 text-left transition hover:border-[#cbc5d7]"><span className="text-[10px] font-bold uppercase tracking-[.12em] text-[#76658a]">Persistent latency · {(persistent.coverage * 100).toFixed(0)}% coverage</span><h3 className="mt-1 font-semibold">{serviceName(persistent.service)}</h3><p className="mt-2 text-xs text-[#6e6875]">Median observed daily p95: {Math.round(persistent.median ?? 0)} ms across {persistent.observations} observations. Validate against its service objective.</p></button>}
         </div>
       </section>
     </div>

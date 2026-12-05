@@ -62,31 +62,36 @@ export function windowStats(records:ServiceRecord[],service:string,from:string,t
   const rows=records.filter(r=>r.service===service&&r.date>=from&&r.date<=to);
   const requests=rows.reduce((s,r)=>s+r.requests,0),errors=rows.reduce((s,r)=>s+r.errors,0);
   const lat=rows.flatMap(r=>r.p95_ms===null?[]:[r.p95_ms]).sort((a,b)=>a-b);
+  const middle=Math.floor(lat.length/2);
+  const medianDailyP95=lat.length?lat.length%2?lat[middle]:(lat[middle-1]+lat[middle])/2:null;
   return {requests,errors,errorRate:requests?errors/requests:0,meanDailyP95:lat.length?lat.reduce((a,b)=>a+b,0)/lat.length:null,
-    medianDailyP95:lat.length?lat[Math.floor((lat.length-1)/2)]:null,latencyObservations:lat.length,observations:rows.length};
+    medianDailyP95,latencyObservations:lat.length,observations:rows.length};
 }
 export function compareWindows(records:ServiceRecord[],service:string,bf='2026-10-17',bt='2026-10-23',cf='2026-10-24',ct='2026-10-30'){
   return {baseline:windowStats(records,service,bf,bt),comparison:windowStats(records,service,cf,ct)};
 }
 export function compareSearchWindows(records:ServiceRecord[]){return compareWindows(records,'search')}
-export type AttentionRules={minErrorRate:number;errorRateMultiplier:number;minLatencyIncrease:number;persistentLatencyMs:number;minLatencyCoverage:number};
-export const DEFAULT_ATTENTION_RULES:AttentionRules={minErrorRate:.01,errorRateMultiplier:2,minLatencyIncrease:.5,persistentLatencyMs:800,minLatencyCoverage:.7};
+const MIN_WINDOW_OBSERVATIONS=5;
+const MIN_LATENCY_OBSERVATIONS=4;
+export type AttentionRules={minErrorRate:number;errorRateMultiplier:number;minLatencyIncrease:number;minLatencyCoverage:number};
+export const DEFAULT_ATTENTION_RULES:AttentionRules={minErrorRate:.01,errorRateMultiplier:2,minLatencyIncrease:.5,minLatencyCoverage:.7};
 export function detectAttentionServices(records:ServiceRecord[],rules=DEFAULT_ATTENTION_RULES){
   const services=[...new Set(records.map(r=>r.service))];
   const comparisons=services.map(service=>{
     const {baseline,comparison:current}=compareWindows(records,service);
-    const enough=baseline.observations>=5&&current.observations>=5&&baseline.latencyObservations>=4&&current.latencyObservations>=4;
+    const enough=baseline.observations>=MIN_WINDOW_OBSERVATIONS&&current.observations>=MIN_WINDOW_OBSERVATIONS&&baseline.latencyObservations>=MIN_LATENCY_OBSERVATIONS&&current.latencyObservations>=MIN_LATENCY_OBSERVATIONS;
     if(!enough)return {service,baseline,current,score:null as number|null,errorTrigger:false,latencyTrigger:false,status:'unknown' as const};
     const errorTrigger=current.errorRate>=baseline.errorRate*rules.errorRateMultiplier&&current.errorRate>rules.minErrorRate;
-    const latencyTrigger=baseline.meanDailyP95!==null&&current.meanDailyP95!==null&&current.meanDailyP95>=baseline.meanDailyP95*(1+rules.minLatencyIncrease);
-    const score=baseline.meanDailyP95&&current.meanDailyP95?Math.sqrt((current.errorRate/Math.max(baseline.errorRate,.000001))*(current.meanDailyP95/baseline.meanDailyP95)):null;
+    const latencyTrigger=baseline.medianDailyP95!==null&&current.medianDailyP95!==null&&current.medianDailyP95>=baseline.medianDailyP95*(1+rules.minLatencyIncrease);
+    const score=baseline.medianDailyP95&&current.medianDailyP95?Math.sqrt((current.errorRate/Math.max(baseline.errorRate,.000001))*(current.medianDailyP95/baseline.medianDailyP95)):null;
     return {service,baseline,current,score,errorTrigger,latencyTrigger,status:errorTrigger&&latencyTrigger?'high' as const:errorTrigger||latencyTrigger?'watch' as const:'none' as const};
   });
   const flagged=comparisons.filter(x=>x.status==='high'||x.status==='watch').sort((a,b)=>(b.score??0)-(a.score??0));
   const latencyRank=services.map(service=>{
     const values=records.filter(r=>r.service===service&&r.p95_ms!==null).map(r=>r.p95_ms!).sort((a,b)=>a-b);
-    return {service,mean:values.length?values.reduce((a,b)=>a+b,0)/values.length:null,median:values.length?values[Math.floor((values.length-1)/2)]:null,observations:values.length,expectedObservations:30,coverage:values.length/30};
-  }).filter(x=>x.mean!==null&&x.coverage>=rules.minLatencyCoverage).sort((a,b)=>(b.mean??0)-(a.mean??0));
+    const middle=Math.floor(values.length/2);
+    return {service,mean:values.length?values.reduce((a,b)=>a+b,0)/values.length:null,median:values.length?values.length%2?values[middle]:(values[middle-1]+values[middle])/2:null,observations:values.length,expectedObservations:30,coverage:values.length/30};
+  }).filter(x=>x.mean!==null&&x.coverage>=rules.minLatencyCoverage).sort((a,b)=>(b.median??0)-(a.median??0));
   const primary=flagged[0]??null;
   return {comparisons,primaryDeterioration:primary?{...primary,comparison:{baseline:primary.baseline,comparison:primary.current}}:null,
     persistentLatency:latencyRank.find(x=>x.service!==primary?.service)??null};

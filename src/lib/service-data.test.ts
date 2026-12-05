@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeRecords, compareSearchWindows, completeDailySeries, detectAttentionServices, filterRecords, loadRecords, spendStats } from './service-data';
+import { analyzeRecords, compareSearchWindows, completeDailySeries, detectAttentionServices, filterRecords, loadRecords, spendStats, windowStats } from './service-data';
 import source from '../../service-usage.json';
 
 describe('service data integrity and operational rules', () => {
@@ -7,6 +7,7 @@ describe('service data integrity and operational rules', () => {
     const x=loadRecords(source);
     expect(x.rawCount).toBe(241); expect(x.records).toHaveLength(238);
     expect(x.quality.exactDuplicates).toBe(1); expect(x.quality.conflicts).toHaveLength(1);
+    expect(x.records.filter(row=>row.service==='payments-api')).toHaveLength(29);
     expect(x.quality.conflicts[0].records).toHaveLength(2);
     expect(x.quality.missingServiceDays).toContainEqual({date:'2026-10-19',service:'web-gateway'});
     expect(x.quality.missingServiceDays).not.toContainEqual({date:'2026-10-19',service:'payments-api'});
@@ -41,17 +42,23 @@ describe('service data integrity and operational rules', () => {
     const x=detectAttentionServices(loadRecords(source).records);
     expect(x.primaryDeterioration?.service).toBe('search');expect(x.persistentLatency?.service).toBe('reports');
     expect(x.comparisons.find(v=>v.service==='search')?.status).toBe('high');
+    expect(x.primaryDeterioration?.baseline.medianDailyP95).toBe(264);
+    expect(x.primaryDeterioration?.current.medianDailyP95).toBe(1102);
+  });
+  it('uses the midpoint of the two middle daily p95 observations for an even sample',()=>{
+    const rows=[10,20,40,50].map((p95_ms,i)=>({date:`2026-10-0${i+1}`,service:'x',sourceService:'x',region:'r',requests:100,errors:1,p95_ms,cost_usd:1}));
+    expect(windowStats(rows,'x','2026-10-01','2026-10-04').medianDailyP95).toBe(30);
   });
   it('does not force an alert for stable services',()=>{
     const rows=loadRecords(source).records.map(r=>({...r,errors:1,p95_ms:100}));
     expect(detectAttentionServices(rows).primaryDeterioration).toBeNull();
   });
   it('marks insufficient windows unknown',()=>{
-    const rows=loadRecords(source).records.filter(r=>r.service!=='search');
+    const rows=loadRecords(source).records.filter(r=>r.date<'2026-10-24');
     expect(detectAttentionServices(rows).comparisons.every(v=>v.status==='unknown')).toBe(true);
   });
   it('allows service-filtered insight scoring to identify a non-Search service',()=>{
-    const searchless=loadRecords(source).records.map(row=>row.service==='reports'?{...row,errors:Math.max(row.errors,300),p95_ms:(row.p95_ms??900)*2}:row).filter(row=>row.service==='reports');
+    const searchless=loadRecords(source).records.filter(row=>row.service==='reports').map(row=>row.date>='2026-10-24'?{...row,errors:Math.max(row.errors,300),p95_ms:(row.p95_ms??900)*2}:row);
     const result=detectAttentionServices(searchless);
     expect(result.primaryDeterioration?.service).toBe('reports');
     expect(result.primaryDeterioration?.comparison.baseline.observations).toBeGreaterThan(0);
@@ -59,6 +66,8 @@ describe('service data integrity and operational rules', () => {
   it('reports spend observation coverage',()=>{
     const x=loadRecords(source),s=spendStats(x.records,240);
     expect(s.validCostRows).toBe(237);expect(s.expectedCostRows).toBe(240);expect(s.coverage).toBeCloseTo(237/240,8);
+    const search=spendStats(x.records.filter(row=>row.service==='search'),30);
+    expect(search.validCostRows).toBe(29);expect(search.coverage).toBeCloseTo(29/30,8);
   });
   it('filters by service and inclusive date boundaries',()=>{
     const rows=filterRecords(loadRecords(source).records,{service:'search',from:'2026-10-24',to:'2026-10-30'});
