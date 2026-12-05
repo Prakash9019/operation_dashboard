@@ -22,8 +22,7 @@ Run `npm test` for processing tests, `npm run build` for a production build, and
 - Expandable alert-rule explanation and an explicit comparison-window note next to the KPIs.
 - Daily error-rate or p95 trend with explicit gaps for missing service-days and null latency.
 - Service table separates service health from data coverage, and lists simultaneous data-quality findings per service.
-- Expandable data-quality findings with grouped issue types, source-row context, and explicit metric handling.
-- Coverage rows retain one primary label while listing simultaneous conflicts, missing days, stale observations, null latency and provisional error-count findings.
+- Priority actions lists each service once; the operational banner stays a fleet summary, and the expandable data-quality evidence drawer holds raw source details.
 
 ## Data quality and handling
 The source has 241 rows, eight normalized service identifiers and 30 dates. Names are trimmed and lowercased before grouping.
