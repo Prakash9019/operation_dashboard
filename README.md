@@ -24,6 +24,7 @@ Run `npm test` for processing tests, `npm run build` for a production build, and
 - Service table distinguishes observed, missing, stale/incomplete, latency-unavailable and conflicted coverage.
 - Expandable data-quality findings with grouped issue types, source-row context, and explicit metric handling.
 - Coverage rows retain one primary label while listing simultaneous conflicts, missing days, stale observations, null latency and provisional error-count findings.
+- Coverage rows retain one primary label while listing simultaneous conflicts, missing days, stale observations, null latency and provisional error-count findings.
 
 ## Data quality and handling
 The source has 241 rows, eight normalized service identifiers and 30 dates. Names are trimmed and lowercased before grouping.
@@ -60,7 +61,7 @@ The supplied dataset is compared over October 17–23 versus October 24–30. Fo
 The source has no SLOs, saturation, deployment history, dependency traces, cost invoices or service ownership. Insights are limited to the supplied historical sample. This take-home loads the supplied JSON in the Next.js server page; a separate API route is not required for the static dataset.
 
 ## Tests and CI
-`npm test` runs the Vitest data-integrity suite and dashboard interaction tests. `npm run build` verifies the production Next.js build. GitHub Actions runs both commands for pull requests and pushes to `main`.
+`npm test` runs the Vitest data-integrity suite and an accessible-markup contract test for the expandable data-quality panel. `npm run build` verifies the production Next.js build. GitHub Actions runs both commands for pull requests and pushes to `main`.
 
 
 ## Service health and data coverage labels in the service table
