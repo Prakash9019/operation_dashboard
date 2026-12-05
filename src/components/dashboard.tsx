@@ -112,7 +112,7 @@ export default function Dashboard({ records, quality }: Props) {
   const comparisonAvailable = from <= '2026-10-17' && to >= '2026-10-30';
   const compareDates = { from: '2026-10-17', to: '2026-10-30' };
   const comparableRows = records.filter((row) => row.date >= compareDates.from && row.date <= compareDates.to);
-  const primaryServiceForComparison = service === 'all' ? 'search' : service;
+  const primaryServiceForComparison = service === 'all' ? (serviceAttention.primaryDeterioration?.service ?? 'search') : service;
   const comparison = compareWindows(comparableRows, primaryServiceForComparison);
   const baseline = comparison.baseline;
   const current = comparison.comparison;
