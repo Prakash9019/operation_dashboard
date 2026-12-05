@@ -1,66 +1,50 @@
 # ServicePulse
 
-A single-page operations morning dashboard for reviewing reliability, latency, service spend, and data quality across the supplied October 2026 service dataset.
+A single-page operations morning dashboard for reviewing reliability, latency, reported spend, and data quality across the supplied October 2026 service dataset.
 
 ## Start locally
-
 ```bash
 npm install
 npm run dev
-```
-
-Open the local URL printed by Next.js. The production commands are `npm run build` and `npm start`; run the processing suite with `npm test`.
+``
+Run `npm test` for processing tests, `npm run build` for a production build, and `npm start` to serve the build.
 
 ## Dashboard
+- Operational attention banner with evidence-backed deterioration and persistent-latency signals.
+- Three KPIs: services needing attention, request-weighted error rate, and average **reported** daily spend with valid-cost coverage.
+- Service and inclusive date filters. Selecting a service updates the table, selected-service metrics, and trend chart.
+- Daily error-rate or p95 trend. Missing service-days and null latency are represented as explicit gaps.
+- Service table distinguishes observed values, missing observations, stale latest observations, and conflicted service-days.
+- Expandable data-quality findings.
 
-- Operational attention banner with the Search comparison and a Reports latency concern.
-- Three KPIs: services needing attention, request-weighted error rate, and average daily valid spend.
-- Service and inclusive date filters. The service table remains a full eight-service view by default; selecting a row updates the selected-service metrics and trend chart.
-- One trend chart with error-rate and daily p95 views. The p95 view plots each service's daily reported p95 separately.
-- A data-quality summary with expandable record-level detail.
+## Data quality and handling
+The source has 241 rows, eight service identifiers, and 30 dates. The pipeline:
+- Removes one exact duplicate Payments API row on October 12.
+- Quarantines both conflicting normalized Payments API rows on October 19; it does not guess whether the suspicious row belongs to Web Gateway.
+- Distinguishes the conflicted Payments API day from the genuinely missing Web Gateway day on October 19.
+- Preserves null p95 (Media Resize October 5, Auth API October 15) while retaining traffic and errors.
+- Excludes Search's negative October 9 cost from spend only.
+- Flags records where errors exceed requests without silently rewriting them.
+- Validates actual calendar dates and sorts usable records chronologically.
 
-## Processing and data-quality decisions
+## Metric semantics
+- Error rate = sum(errors) / sum(requests); rates are request-weighted.
+- Daily p95 values are never combined into a fabricated multi-day p95.
+- Latency comparisons use descriptive daily p95 summaries and disclose observation counts.
+- Spend KPIs say **reported** because missing or invalid costs mean source coverage is not complete.
+- Coverage distinguishes observed, missing and conflicted service-days. Unresolved conflicts are not silently treated as missing.
+- A latest reading older than the selected end date is shown as stale.
 
-The JSON contains 241 raw rows covering October 1–30, 2026 and eight normalized service identifiers. The processing layer validates required fields, normalizes service names, and sorts usable rows by date and service.
-
-- **Exact duplicate:** one identical Payments API row on October 12 is removed.
-- **Conflict:** the two October 19 Payments API rows collide after service-name normalization. Both are quarantined from aggregates; neither is selected or merged.
-- **Missing service-day:** Web Gateway has no October 19 row. This remains unknown and is never treated as zero traffic.
-- **Missing latency:** the two null p95 values (Media Resize on October 5 and Auth API on October 15) do not participate in latency calculations. Their requests and errors remain included.
-- **Invalid cost:** Search's −$130.28 on October 9 remains visible in the source record but is excluded from cost totals and averages.
-
-After removing the exact duplicate and quarantining both conflicting rows, 238 rows remain in operational aggregates. Error rate is always `sum(errors) / sum(requests)`. Invalid costs are omitted. The full clean dataset contains 44,133,921 requests and 167,073 errors (0.37856% weighted error rate), with $16,616.27 of valid spend across 30 reported days ($553.88 average daily spend).
-
-## Insight method and verified comparison
-
-No SLOs or absolute alert thresholds are supplied. Service review signals use relative ranking over the fixed adjacent comparison windows in the plan: October 17–23 versus October 24–30. The leading deterioration candidate is the service with the strongest combined relative movement in weighted error rate and mean available daily p95; the persistent-latency label is the highest mean observed daily p95 outside that candidate. These are dataset-relative review cues, not service health states or SLO violations. The comparison signals appear when the selected date range includes both windows.
-
-Search's calculated comparison is:
-
-| Window | Weighted error rate | Mean available daily p95 |
-| --- | ---: | ---: |
-| Oct 17–23 | 0.8405% | 330.86 ms |
-| Oct 24–30 | 2.6951% | 1,058.71 ms |
-
-Search has the highest observed p95 on October 30 at 1,389 ms (9,911 errors / 276,439 requests). Reports ranks as the persistent latency concern, with a 1,022 ms p95 on October 30. Investigation prompts are suggestions only; the dataset does not identify root causes.
-
-## Additional plan checks
-
-The embedded source plan's separate first-week-to-final-week Search check also matches the data: October 1–7 is 0.6278% weighted errors and 238.71 ms mean available daily p95; October 24–30 is 2.6951% and 1,058.71 ms. These comparisons use means of available daily p95 values only as descriptive means. Media Resize's available p95 values average 402.67 ms on October 1–7 (six observations because October 5 is null) and 440.00 ms on October 24–30; its October 30 p95 is 431 ms. Reports' recorded daily p95 ranges from 810 to 1,032 ms across the month, with 1,022 ms on October 30.
+## Insight rules
+For the fixed comparison windows October 17–23 and October 24–30:
+- High priority requires both error rate at least 2× baseline and above 1%, plus mean daily p95 up at least 50%.
+- Watch requires either deterioration signal.
+- Insufficient observations produce Unknown, not Healthy.
+- Persistent latency requires at least 70% of the 30 expected daily latency observations and ranks services by observed mean daily p95, excluding the leading deterioration candidate.
+These are transparent dataset-relative heuristics, not SLO violations or root-cause diagnoses. The UI explains when fixed comparison windows are outside the selected date range.
 
 ## Limitations
+The dataset does not contain SLOs, saturation, deployment history, dependency traces, cost invoices, or service ownership. Insights are bounded by the supplied 30-day sample. The app is a static-dataset take-home; the server page loads JSON directly and no separate API route is necessary for the current scope.
 
-- Daily p95 percentiles cannot be combined into a mathematically valid multi-day p95 without raw latency distributions or histogram buckets. The dashboard never labels their mean as an aggregate p95.
-- Missing service-days and null latency are unknown observations, not zeroes.
-- The dataset has no saturation, capacity, deployment, dependency, ownership, or SLO data. None is inferred.
-- Insight rankings are descriptive and limited to this 30-day sample; they are not predictive or contractual alerts.
-
-## Project files
-
-- `src/lib/service-data.ts` — validation, normalization, conflict quarantine, aggregation, filtering, and insight ranking.
-- `src/components/dashboard.tsx` — dashboard interface and interactions.
-- `src/app` — Next.js App Router entry points and styling.
-- `src/lib/service-data.test.ts` — processing, data-quality, filtering, and insight tests.
-- `docs/superpowers/plans/2026-12-04-servicepulse.md` — implementation checklist.
-
-
+## Tests
+Tests cover exact duplicate removal, conflict quarantine, calendar validation, missing/null gaps, negative cost handling, request-weighted error rate, attention thresholds, insufficient coverage, spend coverage and filtering.
