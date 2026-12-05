@@ -88,7 +88,7 @@ export function detectAttentionServices(records:ServiceRecord[],rules=DEFAULT_AT
     return {service,mean:values.length?values.reduce((a,b)=>a+b,0)/values.length:null,median:values.length?values[Math.floor((values.length-1)/2)]:null,observations:values.length,expectedObservations:30,coverage:values.length/30};
   }).filter(x=>x.mean!==null&&x.coverage>=rules.minLatencyCoverage).sort((a,b)=>(b.mean??0)-(a.mean??0));
   const primary=flagged[0]??null;
-  return {comparisons,primaryDeterioration:primary?{...primary,comparison:compareSearchWindows(records)}:null,
+  return {comparisons,primaryDeterioration:primary?{...primary,comparison:{baseline:primary.baseline,comparison:primary.current}}:null,
     persistentLatency:latencyRank.find(x=>x.service!==primary?.service)??null};
 }
 export type RecordFilter={service?:string;from?:string;to?:string};
