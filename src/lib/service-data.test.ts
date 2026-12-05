@@ -49,9 +49,10 @@ describe('service data integrity and operational rules', () => {
     const rows=[10,20,40,50].map((p95_ms,i)=>({date:`2026-10-0${i+1}`,service:'x',sourceService:'x',region:'r',requests:100,errors:1,p95_ms,cost_usd:1}));
     expect(windowStats(rows,'x','2026-10-01','2026-10-04').medianDailyP95).toBe(30);
   });
-  it('calculates even-sized daily p95 medians using the midpoint',()=>{
-    const rows=[10,20,40,50].map((p95_ms,i)=>({date:`2026-10-0${i+1}`,service:'x',sourceService:'x',region:'r',requests:100,errors:1,p95_ms,cost_usd:1}));
-    expect(windowStats(rows,'x','2026-10-01','2026-10-04').medianDailyP95).toBe(30);
+  it('returns null latency median when every daily p95 observation is unavailable',()=>{
+    const rows=[null,null].map((p95_ms,i)=>({date:`2026-10-0${i+1}`,service:'x',sourceService:'x',region:'r',requests:100,errors:1,p95_ms,cost_usd:1}));
+    expect(windowStats(rows,'x','2026-10-01','2026-10-02').medianDailyP95).toBeNull();
+    expect(windowStats(rows,'x','2026-10-01','2026-10-02').latencyObservations).toBe(0);
   });
   it('does not force an alert for stable services',()=>{
     const rows=loadRecords(source).records.map(r=>({...r,errors:1,p95_ms:100}));
