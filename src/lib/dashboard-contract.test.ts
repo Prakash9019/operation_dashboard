@@ -36,4 +36,13 @@ describe('dashboard data quality interaction contract', () => {
     expect(source).toContain("service(s) remain Unknown");
   });
 
+  it('uses the priority actions panel as the sole per-service alert breakdown', () => {
+    const source = readFileSync(new URL('../components/dashboard.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('One actionable entry per service');
+    expect(source).toContain('label="Priority actions"');
+    expect(source).not.toContain('label="Services needing attention"');
+    expect(source).toContain('!attentionSignals.some((item) => item.service === persistent.service)');
+    expect(source).toContain('Coverage states:</strong>');
+  });
+
 });
