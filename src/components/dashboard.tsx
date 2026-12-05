@@ -32,6 +32,7 @@ function QualityPanel({ quality }: { quality: DataQuality }) {
       <div className="flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-[#f1f4f1] text-[#66756c]"><Database size={18}/></span><div><h2 id="quality-heading" className="font-semibold">Data quality</h2><p className="mt-0.5 text-sm text-[#71808b]">{issueTypes} issue types identified · {quality.exactDuplicates} exact duplicate removed · {quality.conflicts.length} conflicted key(s)</p></div></div>
       <button onClick={() => setExpanded(!expanded)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#e6e9e7] px-3 py-2 text-sm font-medium text-[#4f5f68] hover:bg-[#f7f9f7]" aria-expanded={expanded}>{expanded ? 'Hide details' : 'Inspect findings'}<ChevronDown size={15} className={expanded ? 'rotate-180 transition' : 'transition'}/></button>
     </div>
+    <p className="mt-1 text-xs leading-relaxed text-[#65736b]">This panel lists data-quality issues in the supplied source. It does not by itself indicate service downtime.</p>
     <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-6">
       <QualityItem icon={<Check size={15}/>} label="Exact duplicate" detail={`${quality.exactDuplicates} row(s) removed`}/>
       <QualityItem icon={<AlertTriangle size={15}/>} label="Conflicts" detail={`${quality.conflicts.length} key(s) quarantined; unresolved, not missing`}/>
