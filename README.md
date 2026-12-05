@@ -9,6 +9,8 @@ npm install
 npm run dev
 ```
 
+For copy/paste development, test, production and troubleshooting commands, see the [local runbook](RUNBOOK.md).
+
 Run `npm test` for processing tests, `npm run build` for a production build, and `npm start` to serve the build.
 
 ## Dashboard
