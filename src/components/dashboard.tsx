@@ -119,11 +119,10 @@ export default function Dashboard({ records, quality }: Props) {
   const enoughComparisonData = baseline.observations >= 5 && current.observations >= 5;
   const primary = serviceAttention.primaryDeterioration;
   const persistent = serviceAttention.persistentLatency;
-  const selectedCoverage = serviceAttention.comparisons.find((item) => service === 'all' || item.service === service)?.status ?? 'unknown';
+  const selectedCoverage = service === 'all' ? (serviceAttention.comparisons.some((item) => item.status === 'unknown') ? 'unknown' : 'available') : serviceAttention.comparisons.find((item) => item.service === service)?.status ?? 'unknown';
   const attentionSignals = serviceAttention.comparisons.filter((item) => item.status === 'high' || item.status === 'watch');
   const attentionCount = attentionSignals.length;
-  const searchIsSelected = service === 'all' || service === 'search';
-
+  
   const prevFrom = '2026-10-17'; const prevTo = '2026-10-23';
   const lastFrom = '2026-10-24'; const lastTo = '2026-10-30';
   const comparisonForKpis = service === 'all' ? records : records.filter((row) => row.service === service);
