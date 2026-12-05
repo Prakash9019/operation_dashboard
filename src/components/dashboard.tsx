@@ -139,7 +139,7 @@ export default function Dashboard({ records, quality }: Props) {
       validSpend: costRows.length ? costRows.reduce((sum, row) => sum + row.cost_usd, 0) : null,
       latestDate: latest?.date ?? '', status: coverageLabel, coverageLabel, coverageDetail,
       observedDays, expectedDays, missingDays, conflictDays, latestIsStale,
-      provisionalErrors,
+      provisionalErrors, coverageFindings,
     };
   }), [tableServices, visible, from, to, quality.conflicts]);
   const sortedServices = [...serviceData].sort((a, b) => {
