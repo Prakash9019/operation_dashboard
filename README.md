@@ -21,9 +21,8 @@ Run `npm test` for processing tests, `npm run build` for a production build, and
 - Separate service-health assessment (high/watch/no alert trigger/unknown) and data-coverage state (observed/stale/incomplete/conflicted/latency missing/no data).
 - Expandable alert-rule explanation and an explicit comparison-window note next to the KPIs.
 - Daily error-rate or p95 trend with explicit gaps for missing service-days and null latency.
-- Service table distinguishes observed, missing, stale/incomplete, latency-unavailable and conflicted coverage.
+- Service table separates service health from data coverage, and lists simultaneous data-quality findings per service.
 - Expandable data-quality findings with grouped issue types, source-row context, and explicit metric handling.
-- Coverage rows retain one primary label while listing simultaneous conflicts, missing days, stale observations, null latency and provisional error-count findings.
 - Coverage rows retain one primary label while listing simultaneous conflicts, missing days, stale observations, null latency and provisional error-count findings.
 
 ## Data quality and handling
