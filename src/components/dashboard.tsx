@@ -73,7 +73,6 @@ export default function Dashboard({ records, quality }: Props) {
 
   const services = useMemo(() => [...new Set(records.map((row) => row.service))].sort(), [records]);
   const visible = useMemo(() => filterRecords(records, { service, from, to }), [records, from, to, service]);
-  const fullAttention = useMemo(() => detectAttentionServices(records), [records]);
   const serviceAttention = useMemo(() => detectAttentionServices(records.filter((row) => service === 'all' || row.service === service)), [records, service]);
   const requests = visible.reduce((sum, row) => sum + row.requests, 0);
   const errors = visible.reduce((sum, row) => sum + row.errors, 0);
@@ -95,9 +94,10 @@ export default function Dashboard({ records, quality }: Props) {
     const latest = rows.at(-1);
     const expectedDays = dateRange(from, to).length;
     const observedDays = new Set(rows.map((row) => row.date)).size;
-    const conflicts = quality.conflicts.some((item) => item.service === name && item.date >= from && item.date <= to);
-    const status = !rows.length ? conflicts ? 'Conflicted' : 'No data'
-      : observedDays < expectedDays ? 'Stale / incomplete' : latest?.p95_ms == null ? 'Latency unavailable' : 'Observed';
+    const conflictDays = quality.conflicts.filter((item) => item.service === name && item.date >= from && item.date <= to).length;
+    const missingDays = Math.max(0, expectedDays - observedDays - conflictDays);
+    const status = conflictDays > 0 ? 'Conflicted' : !rows.length ? 'No data'
+      : missingDays > 0 ? 'Stale / incomplete' : latest?.p95_ms == null ? 'Latency unavailable' : 'Observed';
     return { service: name, region: latest?.region ?? '—', requests: rows.length ? req : null, errors: rows.length ? err : null, errorRate: req ? err / req : null, latestP95: latest?.p95_ms ?? null, validSpend: costRows.length ? costRows.reduce((sum, row) => sum + row.cost_usd, 0) : null, latestDate: latest?.date ?? '', status };
   }), [tableServices, visible, from, to, quality.conflicts]);
   const sortedServices = [...serviceData].sort((a, b) => {
@@ -112,12 +112,14 @@ export default function Dashboard({ records, quality }: Props) {
   const comparisonAvailable = from <= '2026-10-17' && to >= '2026-10-30';
   const compareDates = { from: '2026-10-17', to: '2026-10-30' };
   const comparableRows = records.filter((row) => row.date >= compareDates.from && row.date <= compareDates.to);
-  const comparison = compareWindows(comparableRows.filter((row) => service === 'all' || row.service === service), fullAttention.primaryDeterioration?.service ?? 'search');
+  const primaryServiceForComparison = service === 'all' ? 'search' : service;
+  const comparison = compareWindows(comparableRows, primaryServiceForComparison);
   const baseline = comparison.baseline;
   const current = comparison.comparison;
   const enoughComparisonData = baseline.observations >= 5 && current.observations >= 5;
   const primary = serviceAttention.primaryDeterioration;
   const persistent = serviceAttention.persistentLatency;
+  const selectedCoverage = serviceAttention.comparisons.find((item) => service === 'all' || item.service === service)?.status ?? 'unknown';
   const attentionSignals = serviceAttention.comparisons.filter((item) => item.status === 'high' || item.status === 'watch');
   const attentionCount = attentionSignals.length;
   const searchIsSelected = service === 'all' || service === 'search';
@@ -134,8 +136,8 @@ export default function Dashboard({ records, quality }: Props) {
   };
   const priorRate = rateFor(previousKpiRows); const currentRate = rateFor(currentKpiRows);
   const priorSpend = spendFor(previousKpiRows); const currentSpend = spendFor(currentKpiRows);
-  const rateDelta = priorRate && currentRate !== null ? ((currentRate - priorRate) / priorRate) * 100 : null;
-  const spendDelta = priorSpend && currentSpend !== null ? ((currentSpend - priorSpend) / priorSpend) * 100 : null;
+  const rateDelta = priorRate !== null && priorRate > 0 && currentRate !== null ? ((currentRate - priorRate) / priorRate) * 100 : null;
+  const spendDelta = priorSpend !== null && priorSpend > 0 && currentSpend !== null ? ((currentSpend - priorSpend) / priorSpend) * 100 : null;
   const serviceNames = attentionSignals.map((item) => item.service);
 
   const onSort = (key: SortKey) => { if (sortKey === key) setAscending(!ascending); else { setSortKey(key); setAscending(false); } };
@@ -158,7 +160,7 @@ export default function Dashboard({ records, quality }: Props) {
 
     <section className="relative mt-6 overflow-hidden rounded-2xl border border-[#f1d7c9] bg-[#fff8f3] p-5 sm:p-6" aria-labelledby="attention-title">
       <div className="relative flex flex-wrap items-start justify-between gap-5">
-        <div className="flex max-w-3xl gap-4"><span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#ffe7d9] text-[#b74b26]"><ShieldAlert size={20}/></span><div><div className="flex flex-wrap items-center gap-2"><p className="text-[11px] font-bold uppercase tracking-[.14em] text-[#a45739]">Operational attention</p><span className="rounded-full border border-[#f0cbb8] px-2 py-0.5 text-[10px] font-semibold text-[#9e5031]">{comparisonAvailable ? attentionCount + ' services to review' : 'Comparison unavailable'}</span></div><h2 id="attention-title" className="mt-1 text-lg font-semibold tracking-[-.02em]">{!comparisonAvailable ? 'The selected range does not include both comparison windows.' : !enoughComparisonData ? 'Insufficient observations to assess this comparison.' : primary ? `${serviceName(primary.service)} needs investigation.` : 'No service meets the configured deterioration rules.'}</h2><p className="mt-1.5 text-sm leading-relaxed text-[#6c625d]">{!comparisonAvailable ? 'The fixed comparison is October 17–23 versus October 24–30. Select a range that contains both windows to review it; this is not an all-clear state.' : primary ? `${serviceName(primary.service)}: error rate ${pct(primary.baseline.errorRate)} → ${pct(primary.current.errorRate)}; mean daily p95 ${Math.round(primary.baseline.meanDailyP95 ?? 0)} → ${Math.round(primary.current.meanDailyP95 ?? 0)} ms. Investigate recent changes and regional dependencies; no root cause is established.` : enoughComparisonData ? 'No service crossed the configured relative thresholds. Continue routine monitoring and review persistent latency separately.' : 'Some services lack enough observations for a reliable comparison.'}</p></div></div>
+        <div className="flex max-w-3xl gap-4"><span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#ffe7d9] text-[#b74b26]"><ShieldAlert size={20}/></span><div><div className="flex flex-wrap items-center gap-2"><p className="text-[11px] font-bold uppercase tracking-[.14em] text-[#a45739]">Operational attention</p><span className="rounded-full border border-[#f0cbb8] px-2 py-0.5 text-[10px] font-semibold text-[#9e5031]">{comparisonAvailable ? attentionCount + ' services to review' : 'Comparison unavailable'}</span></div><h2 id="attention-title" className="mt-1 text-lg font-semibold tracking-[-.02em]">{!comparisonAvailable ? 'The selected range does not include both comparison windows.' : !enoughComparisonData || selectedCoverage === 'unknown' ? 'Insufficient observations to assess this comparison.' : primary ? `${serviceName(primary.service)} needs investigation.` : 'No service meets the configured deterioration rules.'}</h2><p className="mt-1.5 text-sm leading-relaxed text-[#6c625d]">{!comparisonAvailable ? 'The fixed comparison is October 17–23 versus October 24–30. Select a range that contains both windows to review it; this is not an all-clear state.' : primary ? `${serviceName(primary.service)}: error rate ${pct(primary.baseline.errorRate)} → ${pct(primary.current.errorRate)}; mean daily p95 ${Math.round(primary.baseline.meanDailyP95 ?? 0)} → ${Math.round(primary.current.meanDailyP95 ?? 0)} ms. Investigate recent changes and regional dependencies; no root cause is established.` : enoughComparisonData ? 'No service crossed the configured relative thresholds. Continue routine monitoring and review persistent latency separately.' : 'Some services lack enough observations for a reliable comparison.'}</p></div></div>
       </div>
     </section>
 
