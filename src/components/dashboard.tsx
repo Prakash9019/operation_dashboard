@@ -3,7 +3,7 @@ import { Activity, AlertTriangle, ArrowUpRight, ArrowUpDown, CalendarDays, Check
 import { useMemo, useState } from 'react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, Legend } from 'recharts';
 import {
-  completeDailySeries, compareWindows, DEFAULT_ATTENTION_RULES, detectAttentionServices, filterRecords, spendStats,
+  completeDailySeries, compareWindows, deriveComparisonWindows, DEFAULT_ATTENTION_RULES, detectAttentionServices, filterRecords, spendStats,
   type DataQuality, type ServiceRecord,
 } from '@/lib/service-data';
 
@@ -72,9 +72,10 @@ export default function Dashboard({ records, quality }: Props) {
   const [ascending, setAscending] = useState(false);
 
   const services = useMemo(() => [...new Set(records.map((row) => row.service))].sort(), [records]);
+  const comparisonWindows = deriveComparisonWindows(records);
   const tableServices = useMemo(() => services.filter((name) => service === 'all' || name === service), [services, service]);
   const visible = useMemo(() => filterRecords(records, { service, from, to }), [records, from, to, service]);
-  const serviceAttention = useMemo(() => detectAttentionServices(records.filter((row) => service === 'all' || row.service === service)), [records, service]);
+  const serviceAttention = useMemo(() => detectAttentionServices(records.filter((row) => service === 'all' || row.service === service), DEFAULT_ATTENTION_RULES, comparisonWindows), [records, service, comparisonWindows]);
   const datasetPersistentLatency = useMemo(() => detectAttentionServices(records).persistentLatency, [records]);
   const requests = visible.reduce((sum, row) => sum + row.requests, 0);
   const errors = visible.reduce((sum, row) => sum + row.errors, 0);
@@ -96,6 +97,7 @@ export default function Dashboard({ records, quality }: Props) {
     const expectedDays = dateRange(from, to).length;
     const observedDays = new Set(rows.map((row) => row.date)).size;
     const conflictDays = quality.conflicts.filter((item) => item.service === name && item.date >= from && item.date <= to).length;
+    const provisionalErrors = quality.invalidErrorCounts.filter((item) => item.service === name && item.date >= from && item.date <= to).length;
     const missingDays = Math.max(0, expectedDays - observedDays - conflictDays);
     const latestIsStale = Boolean(latest && latest.date < to);
     const coverageLabel = conflictDays > 0 ? 'Conflicted'
@@ -112,6 +114,7 @@ export default function Dashboard({ records, quality }: Props) {
       validSpend: costRows.length ? costRows.reduce((sum, row) => sum + row.cost_usd, 0) : null,
       latestDate: latest?.date ?? '', status: coverageLabel, coverageLabel, coverageDetail,
       observedDays, expectedDays, missingDays, conflictDays, latestIsStale,
+      provisionalErrors,
     };
   }), [tableServices, visible, from, to, quality.conflicts]);
   const sortedServices = [...serviceData].sort((a, b) => {
@@ -123,8 +126,8 @@ export default function Dashboard({ records, quality }: Props) {
 
   const filteredServices = selectedService ? [selectedService] : tableServices;
   const chartRows = useMemo(() => completeDailySeries(visible, filteredServices, from, to, metric), [visible, filteredServices.join(','), from, to, metric]);
-  const comparisonAvailable = from <= '2026-10-17' && to >= '2026-10-30';
-  const compareDates = { from: '2026-10-17', to: '2026-10-30' };
+  const compareDates = { from: comparisonWindows?.baseline.from ?? firstDate, to: comparisonWindows?.current.to ?? latestDate };
+  const comparisonAvailable = Boolean(comparisonWindows && from <= compareDates.from && to >= compareDates.to);
   const comparableRows = records.filter((row) => row.date >= compareDates.from && row.date <= compareDates.to);
   const primaryServiceForComparison = service === 'all' ? (serviceAttention.primaryDeterioration?.service ?? 'search') : service;
   const comparison = compareWindows(comparableRows, primaryServiceForComparison);
@@ -148,8 +151,8 @@ export default function Dashboard({ records, quality }: Props) {
     ? compareWindows(records, chartThresholdService).baseline.medianDailyP95
     : null;
   
-  const prevFrom = '2026-10-17'; const prevTo = '2026-10-23';
-  const lastFrom = '2026-10-24'; const lastTo = '2026-10-30';
+  const prevFrom = comparisonWindows?.baseline.from ?? ''; const prevTo = comparisonWindows?.baseline.to ?? '';
+  const lastFrom = comparisonWindows?.current.from ?? ''; const lastTo = comparisonWindows?.current.to ?? '';
   const comparisonForKpis = service === 'all' ? records : records.filter((row) => row.service === service);
   const previousKpiRows = comparisonForKpis.filter((row) => row.date >= prevFrom && row.date <= prevTo);
   const currentKpiRows = comparisonForKpis.filter((row) => row.date >= lastFrom && row.date <= lastTo);
@@ -162,6 +165,19 @@ export default function Dashboard({ records, quality }: Props) {
   const priorSpend = spendFor(previousKpiRows); const currentSpend = spendFor(currentKpiRows);
   const rateDelta = priorRate !== null && priorRate > 0 && currentRate !== null ? ((currentRate - priorRate) / priorRate) * 100 : null;
   const spendDelta = priorSpend !== null && priorSpend > 0 && currentSpend !== null ? ((currentSpend - priorSpend) / priorSpend) * 100 : null;
+  const provisionalErrorRate = quality.invalidErrorCounts.some((item) => item.date >= from && item.date <= to && (service === 'all' || item.service === service));
+  const quickRangeStart = (days: number) => {
+    const end = new Date(`${latestDate}T00:00:00.000Z`);
+    const start = new Date(end); start.setUTCDate(start.getUTCDate() - days + 1);
+    const candidate = start.toISOString().slice(0,10);
+    return candidate < firstDate ? firstDate : candidate;
+  };
+  const quickRange = (days: number) => { setFrom(quickRangeStart(days)); setTo(latestDate); };
+  const clearFilters = () => { setService('all'); setSelectedService(''); setFrom(firstDate); setTo(latestDate); };
+  const healthLabel = (name: string) => {
+    const status = serviceAttention.comparisons.find((item) => item.service === name)?.status ?? 'unknown';
+    return status === 'high' ? 'Needs investigation' : status === 'watch' ? 'Watch' : status === 'none' ? 'No alert trigger' : 'Unknown';
+  };
   const onSort = (key: SortKey) => { if (sortKey === key) setAscending(!ascending); else { setSortKey(key); setAscending(false); } };
   const sortButton = (label: string, key: SortKey) => <button className="inline-flex items-center gap-1 text-left text-[11px] font-semibold uppercase tracking-[.07em] text-[#77847d] hover:text-[#26343c]" onClick={() => onSort(key)}>{label}<ArrowUpDown size={12}/></button>;
 
@@ -179,20 +195,31 @@ export default function Dashboard({ records, quality }: Props) {
         <label className="grid gap-1 text-[11px] font-semibold uppercase tracking-[.08em] text-[#7a8780]"><span>To</span><input aria-label="End date" type="date" value={to} min={from} max={latestDate} onChange={(e) => setTo(e.currentTarget.value)} className="h-10 rounded-lg border border-[#dfe6e0] bg-white px-3 text-sm font-medium normal-case tracking-normal text-[#29373e] outline-none focus:border-[#168064]"/></label>
       </div>
     </div>
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+      <span className="mr-1 text-[#7a8780]">Quick range</span>
+      {[7,14,30].map((days) => <button key={days} aria-pressed={from === quickRangeStart(days) && to === latestDate} onClick={() => quickRange(days)} className={`rounded-md border px-2.5 py-1.5 font-medium ${from === quickRangeStart(days) && to === latestDate ? 'border-[#a9cabc] bg-[#edf6f0] text-[#28694f]' : 'border-[#dfe6e0] bg-white text-[#506057] hover:bg-[#f4f8f5]'}`}>Last {days} days</button>)}
+      {(service !== 'all' || from !== firstDate || to !== latestDate) && <button onClick={clearFilters} className="ml-1 rounded-md px-2.5 py-1.5 font-semibold text-[#147a63] underline underline-offset-2">Clear filters</button>}
+      <span className="ml-auto text-[#7a8780]">{new Set(visible.map((row) => row.service)).size} of {services.length} services with data in range</span>
+    </div>
 
     <section className={`relative mt-6 overflow-hidden rounded-2xl border p-5 sm:p-6 ${bannerTone}`} aria-labelledby="attention-title">
       <div className="relative flex flex-wrap items-start justify-between gap-5">
-        <div className="flex max-w-3xl gap-4"><span className={`mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl ${bannerIconTone}`}>{allClear ? <Check size={20}/> : <ShieldAlert size={20}/>}</span><div><div className="flex flex-wrap items-center gap-2"><p className="text-[11px] font-bold uppercase tracking-[.14em] text-[#a45739]">Operational attention</p><span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${bannerBadgeTone}`}>{comparisonAvailable ? reviewServiceCount + ' services to review' : 'Comparison unavailable'}</span></div><h2 id="attention-title" className="mt-1 text-lg font-semibold tracking-[-.02em]">{!comparisonAvailable ? 'The selected range does not include both comparison windows.' : !enoughComparisonData || selectedCoverage === 'unknown' ? 'Insufficient observations to assess this comparison.' : allClear ? 'All clear.' : primary ? `${serviceName(primary.service)} needs investigation.` : persistent ? `${serviceName(persistent.service)} remains a persistent latency concern.` : 'A service needs review.'}</h2><p className="mt-1.5 text-sm leading-relaxed text-[#6c625d]">{!comparisonAvailable ? 'The fixed comparison is October 17–23 versus October 24–30. Select a range that contains both windows to review it; this is not an all-clear state.' : primary ? `${serviceName(primary.service)}: weighted error rate ${pct(primary.baseline.errorRate)} → ${pct(primary.current.errorRate)}; median observed daily p95 ${Math.round(primary.baseline.medianDailyP95 ?? 0)} → ${Math.round(primary.current.medianDailyP95 ?? 0)} ms. Review ${serviceName(primary.service)} deploys and dependencies since Oct 24; the dataset does not establish a cause.${service === 'all' && persistent ? ` ${serviceName(persistent.service)} remains the persistent latency concern at a median ${Math.round(persistent.median ?? 0)} ms.` : ''}` : enoughComparisonData && persistent ? `Median observed daily p95 is ${Math.round(persistent.median ?? 0)} ms across ${persistent.observations} observations.${service === 'all' ? ' This is a persistent concern, not a newly detected deterioration.' : ' Compare with the service objective.'}` : enoughComparisonData ? 'No service crossed the configured relative thresholds.' : 'Some services lack enough observations for a reliable comparison.'}</p></div></div>
+        <div className="flex max-w-3xl gap-4"><span className={`mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl ${bannerIconTone}`}>{allClear ? <Check size={20}/> : <ShieldAlert size={20}/>}</span><div><div className="flex flex-wrap items-center gap-2"><p className="text-[11px] font-bold uppercase tracking-[.14em] text-[#a45739]">Operational attention</p><span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${bannerBadgeTone}`}>{comparisonAvailable ? reviewServiceCount + ' services to review' : 'Comparison unavailable'}</span></div><h2 id="attention-title" className="mt-1 text-lg font-semibold tracking-[-.02em]">{!comparisonAvailable ? 'The selected range does not include both comparison windows.' : !enoughComparisonData || selectedCoverage === 'unknown' ? 'Insufficient observations to assess this comparison.' : allClear ? 'All clear.' : primary ? `${serviceName(primary.service)} needs investigation.` : persistent ? `${serviceName(persistent.service)} remains a persistent latency concern.` : 'A service needs review.'}</h2><p className="mt-1.5 text-sm leading-relaxed text-[#6c625d]">{!comparisonAvailable ? `The comparison is ${shortDate(prevFrom)}–${shortDate(prevTo)} versus ${shortDate(lastFrom)}–${shortDate(lastTo)}. Select a range that contains both windows; this is not an all-clear state.` : primary ? `${serviceName(primary.service)}: weighted error rate ${pct(primary.baseline.errorRate)} → ${pct(primary.current.errorRate)}; median observed daily p95 ${Math.round(primary.baseline.medianDailyP95 ?? 0)} → ${Math.round(primary.current.medianDailyP95 ?? 0)} ms. Review ${serviceName(primary.service)} deploys and dependencies since ${shortDate(lastFrom)}; the dataset does not establish a cause.${service === 'all' && persistent ? ` ${serviceName(persistent.service)} remains the persistent latency concern at a median ${Math.round(persistent.median ?? 0)} ms.` : ''}` : enoughComparisonData && persistent ? `Median observed daily p95 is ${Math.round(persistent.median ?? 0)} ms across ${persistent.observations} observations.${service === 'all' ? ' This is a persistent concern, not a newly detected deterioration.' : ' Compare with the service objective.'}` : enoughComparisonData ? 'No service crossed the configured relative thresholds.' : 'Some services lack enough observations for a reliable comparison.'}</p></div></div>
       </div>
     </section>
+    <details className="mt-2 rounded-xl border border-[#e6e9e7] bg-white px-4 py-3 text-xs text-[#647169]">
+      <summary className="cursor-pointer font-semibold text-[#46564d]">Why are services flagged?</summary>
+      <div className="mt-2 grid gap-1.5 sm:grid-cols-2"><p><strong>Needs investigation:</strong> error rate is at least 2× the previous window and above 1%, and median daily p95 is up at least 50%.</p><p><strong>Watch:</strong> either deterioration condition is met. <strong>No alert trigger</strong> means neither condition was met. These are heuristics, not SLOs or proof of a cause.</p><p>At least 5 of 7 daily records and 4 daily p95 observations per window are required; otherwise health is Unknown.</p><p>Error rows greater than requests are retained and marked provisional; they can push the calculated rate above 100% until source data is reconciled.</p></div>
+    </details>
 
     <section className="mt-5 grid gap-3 sm:grid-cols-3" aria-label="Key operational indicators">
       <Kpi icon={<AlertTriangle size={17}/>} label="Services needing attention" value={comparisonAvailable ? String(reviewServiceCount) : '—'} detail={comparisonAvailable ? (reviewServiceNames.length ? reviewServiceNames.map(serviceName).join(' · ') : 'No threshold or persistent latency concern') : 'Comparison unavailable'} accent="orange"/>
-      <Kpi icon={<Activity size={17}/>} label="Weighted error rate" value={requests ? pct(errorRate) : 'Unavailable'} detail={`${number(errors)} errors / ${number(requests)} requests in selected range`} accent="green"
-        delta={rateDelta === null ? null : { label: `${rateDelta > 0 ? '+' : ''}${rateDelta.toFixed(1)}% vs previous 7 days`, adverse: rateDelta > 0 }}/>
+      <Kpi icon={<Activity size={17}/>} label={`Weighted error rate${provisionalErrorRate ? ' · provisional' : ''}`} value={requests ? pct(errorRate) : 'Unavailable'} detail={`${number(errors)} errors / ${number(requests)} requests in selected range${provisionalErrorRate ? ' · includes errors > requests' : ''}`} accent="green"
+        delta={!comparisonAvailable || rateDelta === null ? null : { label: `${rateDelta > 0 ? '+' : ''}${rateDelta.toFixed(1)}% vs previous 7 days`, adverse: rateDelta > 0 }}/>
       <Kpi icon={<WalletCards size={17}/>} label="Average reported daily spend" value={averageSpend === null ? 'Unavailable' : money(averageSpend)} detail={`${spend.validCostRows}/${spend.expectedCostRows} expected service-day costs · ${(spend.coverage * 100).toFixed(1)}% coverage`} accent="blue"
-        delta={spendDelta === null ? null : { label: `${spendDelta > 0 ? '+' : ''}${spendDelta.toFixed(1)}% vs previous 7 days`, adverse: spendDelta > 0 }}/>
+        delta={!comparisonAvailable || spendDelta === null ? null : { label: `${spendDelta > 0 ? '+' : ''}${spendDelta.toFixed(1)}% vs previous 7 days`, adverse: spendDelta > 0 }}/>
     </section>
+    <p className="mt-2 text-xs text-[#718078]" aria-live="polite">Comparison: {comparisonWindows ? `${shortDate(prevFrom)}–${shortDate(prevTo)} vs ${shortDate(lastFrom)}–${shortDate(lastTo)}` : 'unavailable (no dates in the dataset)'}. {comparisonAvailable ? 'These consecutive 7-day calendar windows are anchored to the latest dataset date and do not move with the reporting filter.' : `The selected range ${shortDate(from)}–${shortDate(to)} does not include both comparison windows; comparison KPIs are unavailable.`}</p>
 
     {selected && <section className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#dce9e1] bg-[#f4faf6] px-4 py-3" aria-label="Selected service metrics"><div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-[#178065]"/><p className="text-sm font-semibold">{serviceName(selected)} <span className="font-normal text-[#738079]">· {selectedLatest?.region ?? 'No observations in range'}</span></p></div><div className="flex flex-wrap gap-4 text-xs tabular-nums text-[#5e6d65]"><span>{selectedRows.length ? number(selectedRequests) : 'Unavailable'} requests</span><span>{selectedRows.length ? number(selectedErrors) : 'Unavailable'} errors</span><span>{selectedRequests ? pct(selectedErrors / selectedRequests) : 'Unavailable'} error rate</span><span>{selectedLatest?.p95_ms == null ? 'p95 unavailable' : `${number(selectedLatest.p95_ms)} ms · ${shortDate(selectedLatest.date)}`}</span></div><button onClick={() => setSelectedService('')} className="rounded-md p-1 text-[#68766e] hover:bg-white" aria-label="Clear service selection">×</button></section>}
 
@@ -222,9 +249,9 @@ export default function Dashboard({ records, quality }: Props) {
     <section className="mt-5 overflow-hidden rounded-2xl border border-[#e6e9e7] bg-white shadow-[0_3px_14px_rgba(21,41,31,.025)]" aria-labelledby="health-title">
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#edf0ed] px-5 py-4 sm:px-6">
         <div><div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#edf4f5] text-[#4d7880]"><Activity size={16}/></span><h2 id="health-title" className="font-semibold tracking-[-.02em]">Service observations</h2></div>
-          <p className="mt-1.5 text-xs text-[#7a8780]">{serviceData.length} services · aggregates for the selected period</p>
+          <p className="mt-1.5 text-xs text-[#7a8780]">{serviceData.length} services · health uses the comparison windows above; data coverage describes the selected period</p>
         </div>
-        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#7a8780]"><CircleHelp size={13}/>Coverage describes data availability, not service health</span>
+        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#7a8780]"><CircleHelp size={13}/>Health and data coverage are assessed separately</span>
       </div>
       <div className="border-b border-[#edf0ed] bg-[#fbfcfb] px-5 py-3 sm:px-6">
         <p className="text-xs font-semibold text-[#526159]">Coverage guide</p>
@@ -237,9 +264,10 @@ export default function Dashboard({ records, quality }: Props) {
           <p><strong className="text-[#8b6b2c]">No data</strong> — no usable row exists for this service in the selected range.</p>
         </div>
       </div>
-      <div className="overflow-x-auto"><table className="w-full min-w-[1050px] border-collapse text-left"><thead><tr className="border-b border-[#edf0ed] bg-[#fafbfa]">
+      <div className="overflow-x-auto"><table className="w-full min-w-[1190px] border-collapse text-left"><thead><tr className="border-b border-[#edf0ed] bg-[#fafbfa]">
         <th className="px-5 py-3">{sortButton('Service','service')}</th>
-        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-[.07em] text-[#77847d]">Coverage</th>
+        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-[.07em] text-[#77847d]">Service health</th>
+        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-[.07em] text-[#77847d]">Data coverage</th>
         <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-[.07em] text-[#77847d]">Region</th>
         <th className="px-3 py-3">{sortButton('Requests','requests')}</th>
         <th className="px-3 py-3">{sortButton('Errors','errors')}</th>
@@ -249,8 +277,11 @@ export default function Dashboard({ records, quality }: Props) {
       </tr></thead>
       <tbody>{sortedServices.map((row) => {
         const statusColor = row.status === 'Observed' ? 'text-[#39745c] bg-[#edf6ef]' : row.status === 'Conflicted' ? 'text-[#a45739] bg-[#fff0e8]' : 'text-[#8b6b2c] bg-[#fbf4e5]';
+        const health = healthLabel(row.service);
+        const healthTone = health === 'Needs investigation' ? 'text-[#a13a23] bg-[#fff0e8]' : health === 'Watch' ? 'text-[#916126] bg-[#fbf4e5]' : health === 'Unknown' ? 'text-[#68766e] bg-[#eef1ef]' : 'text-[#39745c] bg-[#edf6ef]';
         return <tr key={row.service} className={`border-b border-[#f0f2f0] transition hover:bg-[#f8faf8] ${selectedService === row.service ? 'bg-[#f1f8f4]' : ''}`}>
           <td className="px-5 py-3.5"><button onClick={() => setSelectedService(selectedService === row.service ? '' : row.service)} className="flex items-center gap-2.5 text-left"><span className="h-2 w-2 rounded-full" style={{ background: colors[services.indexOf(row.service) % colors.length] }}/><span className="font-semibold text-[#2d3a40] hover:text-[#147a63]">{serviceName(row.service)}</span>{selectedService === row.service && <span className="text-[10px] text-[#6c8173]">selected</span>}</button></td>
+          <td className="px-3 py-3.5"><span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${healthTone}`}>{health}</span></td>
           <td className="px-3 py-3.5">
             <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${statusColor}`}>{row.coverageLabel}</span>
             <p className="mt-1 text-[10px] text-[#65736b]">{row.coverageDetail}</p>
@@ -259,7 +290,7 @@ export default function Dashboard({ records, quality }: Props) {
           <td className="px-3 py-3.5 text-xs text-[#697770]">{row.region}</td>
           <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.requests == null ? '—' : number(row.requests)}</td>
           <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.errors == null ? '—' : number(row.errors)}</td>
-          <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.errorRate == null ? '—' : pct(row.errorRate)}</td>
+          <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.errorRate == null ? '—' : <>{pct(row.errorRate)}{row.provisionalErrors > 0 && <span className="ml-1 font-sans text-[10px] text-[#a45739]" title={`${row.provisionalErrors} source row(s) have errors greater than requests`}>provisional</span>}</>}</td>
           <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.latestP95 == null ? <span className="text-[#929e98]">Unavailable</span> : `${number(row.latestP95)} ms`}</td>
           <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.validSpend == null ? '—' : money(row.validSpend)}</td>
         </tr>;

@@ -17,6 +17,9 @@ Run `npm test` for processing tests, `npm run build` for a production build, and
 - Operational attention banner with threshold-based deterioration signals.
 - Three KPIs: services needing attention, request-weighted error rate, and average reported daily spend with valid-cost coverage.
 - Service and inclusive date filters. Service selection updates the displayed insight scope, metrics, service table and trend chart.
+- Quick ranges for the last 7, 14, or 30 available calendar days, a Clear filters action, and a count of services with records in the selected range.
+- Separate service-health assessment (high/watch/no alert trigger/unknown) and data-coverage state (observed/stale/incomplete/conflicted/latency missing/no data).
+- Expandable alert-rule explanation and an explicit comparison-window note next to the KPIs.
 - Daily error-rate or p95 trend with explicit gaps for missing service-days and null latency.
 - Service table distinguishes observed, missing, stale/incomplete, latency-unavailable and conflicted coverage.
 - Expandable data-quality findings.
@@ -42,13 +45,15 @@ The source has 241 rows, eight normalized service identifiers and 30 dates. Name
 - Latest observations older than the selected end date are labelled stale/incomplete.
 
 ## Insight rules
-The supplied dataset is compared over October 17–23 versus October 24–30.
+The supplied dataset is compared over October 17–23 versus October 24–30. For later datasets, the comparison windows are derived from the latest available date as the preceding and most recent seven calendar days; users see the actual dates beside the KPIs.
 - High priority requires both error rate at least 2× baseline and above 1%, plus median observed daily p95 up at least 50%.
 - Watch requires either deterioration signal.
 - Insufficient observations produce Unknown, not Healthy.
 - A comparison needs at least five of seven service-day observations and four non-null daily p95 values in each window. Persistent-latency ranking requires at least 70% of the expected daily p95 observations.
 - Thresholds are explicit configurable heuristics, not SLO violations or root-cause diagnoses.
 - When the selected range does not include both comparison windows, the UI says the comparison is unavailable rather than implying all clear.
+- Rows where errors exceed requests remain in the weighted rate because the source gives no correction rule. The rate is visibly marked provisional for affected selections and those rows are called out for reconciliation.
+- Persistent latency is the median of observed daily p95 measurements across the sample. It is a descriptive concern, not an aggregated p95 or proof of violating an objective; no latency objective was supplied.
 
 ## Limitations
 The source has no SLOs, saturation, deployment history, dependency traces, cost invoices or service ownership. Insights are limited to the supplied historical sample. This take-home loads the supplied JSON in the Next.js server page; a separate API route is not required for the static dataset.
@@ -57,9 +62,9 @@ The source has no SLOs, saturation, deployment history, dependency traces, cost 
 The Vitest suite covers duplicate removal, conflict quarantine, calendar validation, missing/null gaps, negative costs, weighted error rate, threshold behavior, insufficient observations, spend coverage and filtering.
 
 
-## Coverage labels in the service table
+## Service health and data coverage labels in the service table
 
-The Coverage column describes the completeness and freshness of the selected service's observations; it is not an uptime or SLO health state:
+Service health and data coverage answer different questions. Health is based on the configured comparison thresholds and may be Unknown if the windows lack enough data. Data coverage describes completeness and freshness for the selected reporting period; it is not an uptime or SLO health state:
 - **Observed:** every selected day has a usable row and the latest p95 is present.
 - **Stale:** the latest usable row is earlier than the selected end date.
 - **Incomplete:** at least one selected service-day has no usable row, while the latest row is on the selected end date.

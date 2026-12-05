@@ -67,18 +67,29 @@ export function windowStats(records:ServiceRecord[],service:string,from:string,t
   return {requests,errors,errorRate:requests?errors/requests:0,meanDailyP95:lat.length?lat.reduce((a,b)=>a+b,0)/lat.length:null,
     medianDailyP95,latencyObservations:lat.length,observations:rows.length};
 }
-export function compareWindows(records:ServiceRecord[],service:string,bf='2026-10-17',bt='2026-10-23',cf='2026-10-24',ct='2026-10-30'){
-  return {baseline:windowStats(records,service,bf,bt),comparison:windowStats(records,service,cf,ct)};
+export function deriveComparisonWindows(records:ServiceRecord[],windowDays=7){
+  if(records.length===0)return null;
+  const latest=records.reduce((date,row)=>row.date>date?row.date:date,records[0].date);
+  const shift=(date:string,days:number)=>{const d=new Date(`${date}T00:00:00.000Z`);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)};
+  return {baseline:{from:shift(latest,-2*windowDays+1),to:shift(latest,-windowDays)},current:{from:shift(latest,-windowDays+1),to:latest}};
+}
+export function compareWindows(records:ServiceRecord[],service:string,bf?:string,bt?:string,cf?:string,ct?:string){
+  const windows=deriveComparisonWindows(records);
+  const baselineFrom=bf??windows?.baseline.from??'',baselineTo=bt??windows?.baseline.to??'';
+  const currentFrom=cf??windows?.current.from??'',currentTo=ct??windows?.current.to??'';
+  return {baseline:windowStats(records,service,baselineFrom,baselineTo),comparison:windowStats(records,service,currentFrom,currentTo)};
 }
 export function compareSearchWindows(records:ServiceRecord[]){return compareWindows(records,'search')}
 const MIN_WINDOW_OBSERVATIONS=5;
 const MIN_LATENCY_OBSERVATIONS=4;
 export type AttentionRules={minErrorRate:number;errorRateMultiplier:number;minLatencyIncrease:number;minLatencyCoverage:number};
 export const DEFAULT_ATTENTION_RULES:AttentionRules={minErrorRate:.01,errorRateMultiplier:2,minLatencyIncrease:.5,minLatencyCoverage:.7};
-export function detectAttentionServices(records:ServiceRecord[],rules=DEFAULT_ATTENTION_RULES){
+export function detectAttentionServices(records:ServiceRecord[],rules=DEFAULT_ATTENTION_RULES,windows=deriveComparisonWindows(records)){
   const services=[...new Set(records.map(r=>r.service))];
   const comparisons=services.map(service=>{
-    const {baseline,comparison:current}=compareWindows(records,service);
+    const {baseline,comparison:current}=windows
+      ? compareWindows(records,service,windows.baseline.from,windows.baseline.to,windows.current.from,windows.current.to)
+      : compareWindows(records,service);
     const enough=baseline.observations>=MIN_WINDOW_OBSERVATIONS&&current.observations>=MIN_WINDOW_OBSERVATIONS&&baseline.latencyObservations>=MIN_LATENCY_OBSERVATIONS&&current.latencyObservations>=MIN_LATENCY_OBSERVATIONS;
     if(!enough)return {service,baseline,current,score:null as number|null,errorTrigger:false,latencyTrigger:false,status:'unknown' as const};
     const errorTrigger=current.errorRate>=baseline.errorRate*rules.errorRateMultiplier&&current.errorRate>rules.minErrorRate;
@@ -87,10 +98,11 @@ export function detectAttentionServices(records:ServiceRecord[],rules=DEFAULT_AT
     return {service,baseline,current,score,errorTrigger,latencyTrigger,status:errorTrigger&&latencyTrigger?'high' as const:errorTrigger||latencyTrigger?'watch' as const:'none' as const};
   });
   const flagged=comparisons.filter(x=>x.status==='high'||x.status==='watch').sort((a,b)=>(b.score??0)-(a.score??0));
+  const expectedObservations=new Set(records.map(r=>r.date)).size;
   const latencyRank=services.map(service=>{
     const values=records.filter(r=>r.service===service&&r.p95_ms!==null).map(r=>r.p95_ms!).sort((a,b)=>a-b);
     const middle=Math.floor(values.length/2);
-    return {service,mean:values.length?values.reduce((a,b)=>a+b,0)/values.length:null,median:values.length?values.length%2?values[middle]:(values[middle-1]+values[middle])/2:null,observations:values.length,expectedObservations:30,coverage:values.length/30};
+    return {service,mean:values.length?values.reduce((a,b)=>a+b,0)/values.length:null,median:values.length?values.length%2?values[middle]:(values[middle-1]+values[middle])/2:null,observations:values.length,expectedObservations,coverage:expectedObservations?values.length/expectedObservations:0};
   }).filter(x=>x.mean!==null&&x.coverage>=rules.minLatencyCoverage).sort((a,b)=>(b.median??0)-(a.median??0));
   const primary=flagged[0]??null;
   return {comparisons,primaryDeterioration:primary?{...primary,comparison:{baseline:primary.baseline,comparison:primary.current}}:null,

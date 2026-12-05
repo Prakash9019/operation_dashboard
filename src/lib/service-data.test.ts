@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeRecords, compareSearchWindows, completeDailySeries, detectAttentionServices, filterRecords, loadRecords, spendStats, windowStats } from './service-data';
+import { analyzeRecords, compareSearchWindows, completeDailySeries, deriveComparisonWindows, detectAttentionServices, filterRecords, loadRecords, spendStats, windowStats } from './service-data';
 import source from '../../service-usage.json';
 
 describe('service data integrity and operational rules', () => {
@@ -58,7 +58,7 @@ describe('service data integrity and operational rules', () => {
     expect(detectAttentionServices(rows).primaryDeterioration).toBeNull();
   });
   it('marks insufficient windows unknown',()=>{
-    const rows=loadRecords(source).records.filter(r=>r.date<'2026-10-24');
+    const rows=loadRecords(source).records.filter(r=>r.date<'2026-10-10');
     expect(detectAttentionServices(rows).comparisons.every(v=>v.status==='unknown')).toBe(true);
   });
   it('allows service-filtered insight scoring to identify a non-Search service',()=>{
@@ -76,5 +76,24 @@ describe('service data integrity and operational rules', () => {
   it('filters by service and inclusive date boundaries',()=>{
     const rows=filterRecords(loadRecords(source).records,{service:'search',from:'2026-10-24',to:'2026-10-30'});
     expect(rows).toHaveLength(7);
+  });
+  it('derives the last two complete seven-day comparison windows from available data',()=>{
+    const rows=loadRecords(source).records;
+    expect(deriveComparisonWindows(rows)).toEqual({
+      baseline:{from:'2026-10-17',to:'2026-10-23'},
+      current:{from:'2026-10-24',to:'2026-10-30'},
+    });
+    const future=Array.from({length:16},(_,i)=>({...rows[0],date:`2026-11-${String(i+1).padStart(2,'0')}`}));
+    expect(deriveComparisonWindows(future)).toEqual({
+      baseline:{from:'2026-11-03',to:'2026-11-09'},
+      current:{from:'2026-11-10',to:'2026-11-16'},
+    });
+  });
+  it('keeps a service comparison anchored to fleet windows when its latest record is missing',()=>{
+    const rows=loadRecords(source).records;
+    const result=detectAttentionServices(rows.filter(r=>r.service==='search'&&r.date<'2026-10-30'),undefined,deriveComparisonWindows(rows));
+    expect(result.primaryDeterioration?.service).toBe('search');
+    expect(result.primaryDeterioration?.baseline.observations).toBe(7);
+    expect(result.primaryDeterioration?.current.observations).toBe(6);
   });
 });
