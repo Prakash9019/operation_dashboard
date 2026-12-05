@@ -122,9 +122,16 @@ export default function Dashboard({ records, quality }: Props) {
       : !rows.length ? 'No data'
       : missingDays > 0 ? latestIsStale ? 'Stale' : 'Incomplete'
       : latest?.p95_ms == null ? 'Latency missing' : 'Observed';
-    const coverageDetail = !rows.length
-      ? conflictDays > 0 ? `${conflictDays} conflicted day(s); source rows quarantined` : 'No usable records in this range'
-      : `${observedDays}/${expectedDays} days observed · ${missingDays} missing · latest ${latest?.date ?? '—'}`;
+    const coverageFindings = [
+      conflictDays > 0 ? `${conflictDays} conflicted service-day(s) quarantined` : null,
+      missingDays > 0 ? `${missingDays} missing service-day(s)` : null,
+      latestIsStale ? `latest usable observation ${latest?.date ?? '—'} is before ${to}` : null,
+      rows.length > 0 && latest?.p95_ms == null ? 'latest p95 is unavailable' : null,
+      provisionalErrors > 0 ? `${provisionalErrors} row(s) have errors greater than requests; rate is provisional` : null,
+    ].filter((finding): finding is string => finding !== null);
+    const coverageDetail = rows.length
+      ? `${observedDays}/${expectedDays} days observed · latest ${latest?.date ?? '—'}`
+      : conflictDays > 0 ? 'No usable records; conflicted source rows were quarantined' : 'No usable records in this range';
     return {
       service: name, region: latest?.region ?? '—', requests: rows.length ? req : null,
       errors: rows.length ? err : null, errorRate: req ? err / req : null,
@@ -151,7 +158,7 @@ export default function Dashboard({ records, quality }: Props) {
   const comparison = compareWindows(comparableRows, primaryServiceForComparison);
   const baseline = comparison.baseline;
   const current = comparison.comparison;
-  const enoughComparisonData = service === 'all' ? serviceAttention.comparisons.some((item) => item.status === 'high' || item.status === 'watch') || serviceAttention.comparisons.every((item) => item.status !== 'unknown') : baseline.observations >= 5 && current.observations >= 5 && baseline.latencyObservations >= 4 && current.latencyObservations >= 4;
+  const enoughComparisonData = service === 'all' ? serviceAttention.comparisons.length > 0 && serviceAttention.comparisons.every((item) => item.status !== 'unknown') : baseline.observations >= 5 && current.observations >= 5 && baseline.latencyObservations >= 4 && current.latencyObservations >= 4;
   const primary = serviceAttention.primaryDeterioration;
   const persistent = service === 'all' || datasetPersistentLatency?.service === service ? datasetPersistentLatency : null;
   const selectedCoverage = service === 'all' ? 'available' : serviceAttention.comparisons.find((item) => item.service === service)?.status ?? 'unknown';
@@ -303,7 +310,7 @@ export default function Dashboard({ records, quality }: Props) {
           <td className="px-3 py-3.5">
             <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${statusColor}`}>{row.coverageLabel}</span>
             <p className="mt-1 text-[10px] text-[#65736b]">{row.coverageDetail}</p>
-            {row.conflictDays > 0 && <p className="mt-1 text-[10px] text-[#a45739]">{row.conflictDays} conflicted service-day(s); see Data quality.</p>}
+            {row.coverageFindings.length > 0 && <ul className="mt-1 space-y-0.5 text-[10px] text-[#8b6b2c]" aria-label="Additional coverage findings">{row.coverageFindings.map((finding) => <li key={finding}>• {finding}</li>)}</ul>}
           </td>
           <td className="px-3 py-3.5 text-xs text-[#697770]">{row.region}</td>
           <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.requests == null ? '—' : number(row.requests)}</td>
