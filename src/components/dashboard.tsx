@@ -98,20 +98,19 @@ export default function Dashboard({ records, quality }: Props) {
     const conflictDays = quality.conflicts.filter((item) => item.service === name && item.date >= from && item.date <= to).length;
     const missingDays = Math.max(0, expectedDays - observedDays - conflictDays);
     const latestIsStale = Boolean(latest && latest.date < to);
-    const coverageLabel = !rows.length
-      ? conflictDays > 0 ? 'Conflicted' : 'No data'
+    const coverageLabel = conflictDays > 0 ? 'Conflicted'
+      : !rows.length ? 'No data'
       : missingDays > 0 ? latestIsStale ? 'Stale' : 'Incomplete'
       : latest?.p95_ms == null ? 'Latency missing' : 'Observed';
     const coverageDetail = !rows.length
       ? conflictDays > 0 ? `${conflictDays} conflicted day(s); source rows quarantined` : 'No usable records in this range'
       : `${observedDays}/${expectedDays} days observed · ${missingDays} missing · latest ${latest?.date ?? '—'}`;
-    const status = coverageLabel;
     return {
       service: name, region: latest?.region ?? '—', requests: rows.length ? req : null,
       errors: rows.length ? err : null, errorRate: req ? err / req : null,
       latestP95: latest?.p95_ms ?? null,
       validSpend: costRows.length ? costRows.reduce((sum, row) => sum + row.cost_usd, 0) : null,
-      latestDate: latest?.date ?? '', status, coverageLabel, coverageDetail,
+      latestDate: latest?.date ?? '', status: coverageLabel, coverageLabel, coverageDetail,
       observedDays, expectedDays, missingDays, conflictDays, latestIsStale,
     };
   }), [tableServices, visible, from, to, quality.conflicts]);
