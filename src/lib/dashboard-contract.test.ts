@@ -1,0 +1,26 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+describe('dashboard data quality interaction contract', () => {
+  it('exposes an accessible collapsed/expanded findings toggle', () => {
+    const source = readFileSync(new URL('../components/dashboard.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('aria-expanded={expanded}');
+    expect(source).toContain("{expanded ? 'Hide details' : 'Inspect findings'}");
+    expect(source).toContain('id="quality-findings"');
+    expect(source).toContain('aria-label="Data quality findings"');
+  });
+
+  it('lists every overlapping coverage condition rather than only the primary label', () => {
+    const source = readFileSync(new URL('../components/dashboard.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('conflictDays > 0 ?');
+    expect(source).toContain('missingDays > 0 ?');
+    expect(source).toContain('latestIsStale ?');
+    expect(source).toContain('provisionalErrors > 0 ?');
+    expect(source).toContain('row.coverageFindings.map');
+  });
+
+  it('requires every fleet comparison to be known before declaring the fleet data sufficient', () => {
+    const source = readFileSync(new URL('../components/dashboard.tsx', import.meta.url), 'utf8');
+    expect(source).toContain("serviceAttention.comparisons.length > 0 && serviceAttention.comparisons.every((item) => item.status !== 'unknown')");
+  });
+});
