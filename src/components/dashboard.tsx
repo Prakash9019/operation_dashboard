@@ -116,7 +116,7 @@ export default function Dashboard({ records, quality }: Props) {
   const comparison = compareWindows(comparableRows, primaryServiceForComparison);
   const baseline = comparison.baseline;
   const current = comparison.comparison;
-  const enoughComparisonData = service === 'all' ? serviceAttention.comparisons.some((item) => item.status !== 'unknown') : baseline.observations >= 5 && current.observations >= 5 && baseline.latencyObservations >= 4 && current.latencyObservations >= 4;
+  const enoughComparisonData = service === 'all' ? serviceAttention.comparisons.some((item) => item.status === 'high' || item.status === 'watch') || serviceAttention.comparisons.every((item) => item.status !== 'unknown') : baseline.observations >= 5 && current.observations >= 5 && baseline.latencyObservations >= 4 && current.latencyObservations >= 4;
   const primary = serviceAttention.primaryDeterioration;
   const persistent = serviceAttention.persistentLatency;
   const selectedCoverage = service === 'all' ? 'available' : serviceAttention.comparisons.find((item) => item.service === service)?.status ?? 'unknown';
