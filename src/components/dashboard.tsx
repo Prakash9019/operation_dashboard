@@ -105,9 +105,7 @@ export default function Dashboard({ records, quality }: Props) {
     const coverageDetail = !rows.length
       ? conflictDays > 0 ? `${conflictDays} conflicted day(s); source rows quarantined` : 'No usable records in this range'
       : `${observedDays}/${expectedDays} days observed · ${missingDays} missing · latest ${latest?.date ?? '—'}`;
-    const status = conflictDays > 0 ? 'Conflicted' : !rows.length ? 'No data'
-      : missingDays > 0 ? latestIsStale ? 'Stale' : 'Incomplete'
-      : latest?.p95_ms == null ? 'Latency unavailable' : 'Observed';
+    const status = coverageLabel;
     return {
       service: name, region: latest?.region ?? '—', requests: rows.length ? req : null,
       errors: rows.length ? err : null, errorRate: req ? err / req : null,
