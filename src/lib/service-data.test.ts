@@ -50,6 +50,12 @@ describe('service data integrity and operational rules', () => {
     const rows=loadRecords(source).records.filter(r=>r.service!=='search');
     expect(detectAttentionServices(rows).comparisons.every(v=>v.status==='unknown')).toBe(true);
   });
+  it('allows service-filtered insight scoring to identify a non-Search service',()=>{
+    const searchless=loadRecords(source).records.map(row=>row.service==='reports'?{...row,errors:Math.max(row.errors,300),p95_ms:(row.p95_ms??900)*2}:row).filter(row=>row.service==='reports');
+    const result=detectAttentionServices(searchless);
+    expect(result.primaryDeterioration?.service).toBe('reports');
+    expect(result.primaryDeterioration?.comparison.baseline.observations).toBeGreaterThan(0);
+  });
   it('reports spend observation coverage',()=>{
     const x=loadRecords(source),s=spendStats(x.records,240);
     expect(s.validCostRows).toBe(237);expect(s.expectedCostRows).toBe(240);expect(s.coverage).toBeCloseTo(237/240,8);
