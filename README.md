@@ -55,3 +55,16 @@ The source has no SLOs, saturation, deployment history, dependency traces, cost 
 
 ## Tests
 The Vitest suite covers duplicate removal, conflict quarantine, calendar validation, missing/null gaps, negative costs, weighted error rate, threshold behavior, insufficient observations, spend coverage and filtering.
+
+
+## Coverage labels in the service table
+
+The Coverage column describes the completeness and freshness of the selected service's observations; it is not an uptime or SLO health state:
+- **Observed:** every selected day has a usable row and the latest p95 is present.
+- **Stale:** the latest usable row is earlier than the selected end date.
+- **Incomplete:** at least one selected service-day has no usable row, while the latest row is on the selected end date.
+- **Conflicted:** multiple different rows share a service/date key and are quarantined from aggregates.
+- **Latency missing:** a row exists but its p95 field is null.
+- **No data:** no usable rows exist for the service in the selected range.
+
+Each row also reports the number of observed/missing days and the latest available observation date. If a range contains a conflict, the conflict is called out separately in the row detail and in Data quality.

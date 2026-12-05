@@ -97,9 +97,22 @@ export default function Dashboard({ records, quality }: Props) {
     const observedDays = new Set(rows.map((row) => row.date)).size;
     const conflictDays = quality.conflicts.filter((item) => item.service === name && item.date >= from && item.date <= to).length;
     const missingDays = Math.max(0, expectedDays - observedDays - conflictDays);
-    const status = conflictDays > 0 ? 'Conflicted' : !rows.length ? 'No data'
-      : missingDays > 0 ? 'Stale / incomplete' : latest?.p95_ms == null ? 'Latency unavailable' : 'Observed';
-    return { service: name, region: latest?.region ?? '—', requests: rows.length ? req : null, errors: rows.length ? err : null, errorRate: req ? err / req : null, latestP95: latest?.p95_ms ?? null, validSpend: costRows.length ? costRows.reduce((sum, row) => sum + row.cost_usd, 0) : null, latestDate: latest?.date ?? '', status };
+    const latestIsStale = Boolean(latest && latest.date < to);
+    const coverageLabel = conflictDays > 0 ? 'Conflicted'
+      : !rows.length ? 'No data'
+      : missingDays > 0 ? latestIsStale ? 'Stale' : 'Incomplete'
+      : latest?.p95_ms == null ? 'Latency missing' : 'Observed';
+    const coverageDetail = !rows.length
+      ? conflictDays > 0 ? `${conflictDays} conflicted day(s); source rows quarantined` : 'No usable records in this range'
+      : `${observedDays}/${expectedDays} days observed · ${missingDays} missing · latest ${latest?.date ?? '—'}`;
+    return {
+      service: name, region: latest?.region ?? '—', requests: rows.length ? req : null,
+      errors: rows.length ? err : null, errorRate: req ? err / req : null,
+      latestP95: latest?.p95_ms ?? null,
+      validSpend: costRows.length ? costRows.reduce((sum, row) => sum + row.cost_usd, 0) : null,
+      latestDate: latest?.date ?? '', status: coverageLabel, coverageLabel, coverageDetail,
+      observedDays, expectedDays, missingDays, conflictDays, latestIsStale,
+    };
   }), [tableServices, visible, from, to, quality.conflicts]);
   const sortedServices = [...serviceData].sort((a, b) => {
     const av = a[sortKey] ?? Number.NEGATIVE_INFINITY;
@@ -207,16 +220,50 @@ export default function Dashboard({ records, quality }: Props) {
     </div>
 
     <section className="mt-5 overflow-hidden rounded-2xl border border-[#e6e9e7] bg-white shadow-[0_3px_14px_rgba(21,41,31,.025)]" aria-labelledby="health-title">
-      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#edf0ed] px-5 py-4 sm:px-6"><div><div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#edf4f5] text-[#4d7880]"><Activity size={16}/></span><h2 id="health-title" className="font-semibold tracking-[-.02em]">Service observations</h2></div><p className="mt-1.5 text-xs text-[#7a8780]">{serviceData.length} services · aggregates for the selected period</p></div><span className="inline-flex items-center gap-1.5 text-[11px] text-[#7a8780]"><CircleHelp size={13}/>Observed is not an SLO health assertion</span></div>
-      <div className="overflow-x-auto"><table className="w-full min-w-[1050px] border-collapse text-left"><thead><tr className="border-b border-[#edf0ed] bg-[#fafbfa]"><th className="px-5 py-3">{sortButton('Service','service')}</th><th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-[.07em] text-[#77847d]">Coverage</th><th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-[.07em] text-[#77847d]">Region</th><th className="px-3 py-3">{sortButton('Requests','requests')}</th><th className="px-3 py-3">{sortButton('Errors','errors')}</th><th className="px-3 py-3">{sortButton('Error rate','errorRate')}</th><th className="px-3 py-3">{sortButton('Latest p95','latestP95')}</th><th className="px-3 py-3">{sortButton('Reported spend','validSpend')}</th></tr></thead>
-        <tbody>{sortedServices.map((row) => {
-          const statusColor = row.status === 'Observed' ? 'text-[#39745c] bg-[#edf6ef]' : row.status === 'Conflicted' ? 'text-[#a45739] bg-[#fff0e8]' : 'text-[#8b6b2c] bg-[#fbf4e5]';
-          return <tr key={row.service} className={`border-b border-[#f0f2f0] transition hover:bg-[#f8faf8] ${selectedService === row.service ? 'bg-[#f1f8f4]' : ''}`}>
-            <td className="px-5 py-3.5"><button onClick={() => setSelectedService(selectedService === row.service ? '' : row.service)} className="flex items-center gap-2.5 text-left"><span className="h-2 w-2 rounded-full" style={{ background: colors[services.indexOf(row.service) % colors.length] }}/><span className="font-semibold text-[#2d3a40] hover:text-[#147a63]">{serviceName(row.service)}</span>{selectedService === row.service && <span className="text-[10px] text-[#6c8173]">selected</span>}</button></td>
-            <td className="px-3 py-3.5"><span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${statusColor}`}>{row.status}</span><p className="mt-1 text-[10px] text-[#8a958e]">{row.latestDate ? shortDate(row.latestDate) : 'No observation'} · {from === to ? 'selected day' : `through ${shortDate(to)}`}</p></td>
-            <td className="px-3 py-3.5 text-xs text-[#697770]">{row.region}</td><td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.requests == null ? '—' : number(row.requests)}</td><td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.errors == null ? '—' : number(row.errors)}</td><td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.errorRate == null ? '—' : pct(row.errorRate)}</td><td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.latestP95 == null ? <span className="text-[#929e98]">Unavailable</span> : `${number(row.latestP95)} ms`}</td><td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.validSpend == null ? '—' : money(row.validSpend)}</td>
-          </tr>;
-        })}</tbody></table></div>
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#edf0ed] px-5 py-4 sm:px-6">
+        <div><div className="flex items-center gap-2"><span className="grid h-8 w-8 place-items-center rounded-lg bg-[#edf4f5] text-[#4d7880]"><Activity size={16}/></span><h2 id="health-title" className="font-semibold tracking-[-.02em]">Service observations</h2></div>
+          <p className="mt-1.5 text-xs text-[#7a8780]">{serviceData.length} services · aggregates for the selected period</p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 text-[11px] text-[#7a8780]"><CircleHelp size={13}/>Coverage describes data availability, not service health</span>
+      </div>
+      <div className="border-b border-[#edf0ed] bg-[#fbfcfb] px-5 py-3 sm:px-6">
+        <p className="text-xs font-semibold text-[#526159]">Coverage guide</p>
+        <div className="mt-2 grid gap-2 text-xs text-[#65736b] sm:grid-cols-2 xl:grid-cols-3">
+          <p><strong className="text-[#39745c]">Observed</strong> — a usable record exists for every selected day and the latest p95 is present.</p>
+          <p><strong className="text-[#8b6b2c]">Stale</strong> — the latest usable record is earlier than the selected end date.</p>
+          <p><strong className="text-[#8b6b2c]">Incomplete</strong> — one or more selected service-days have no usable record.</p>
+          <p><strong className="text-[#a45739]">Conflicted</strong> — multiple different source rows share the same service/date; all are excluded.</p>
+          <p><strong className="text-[#8b6b2c]">Latency missing</strong> — traffic row exists, but its p95 value is null.</p>
+          <p><strong className="text-[#8b6b2c]">No data</strong> — no usable row exists for this service in the selected range.</p>
+        </div>
+      </div>
+      <div className="overflow-x-auto"><table className="w-full min-w-[1050px] border-collapse text-left"><thead><tr className="border-b border-[#edf0ed] bg-[#fafbfa]">
+        <th className="px-5 py-3">{sortButton('Service','service')}</th>
+        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-[.07em] text-[#77847d]">Coverage</th>
+        <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-[.07em] text-[#77847d]">Region</th>
+        <th className="px-3 py-3">{sortButton('Requests','requests')}</th>
+        <th className="px-3 py-3">{sortButton('Errors','errors')}</th>
+        <th className="px-3 py-3">{sortButton('Error rate','errorRate')}</th>
+        <th className="px-3 py-3">{sortButton('Latest p95','latestP95')}</th>
+        <th className="px-3 py-3">{sortButton('Reported spend','validSpend')}</th>
+      </tr></thead>
+      <tbody>{sortedServices.map((row) => {
+        const statusColor = row.status === 'Observed' ? 'text-[#39745c] bg-[#edf6ef]' : row.status === 'Conflicted' ? 'text-[#a45739] bg-[#fff0e8]' : 'text-[#8b6b2c] bg-[#fbf4e5]';
+        return <tr key={row.service} className={`border-b border-[#f0f2f0] transition hover:bg-[#f8faf8] ${selectedService === row.service ? 'bg-[#f1f8f4]' : ''}`}>
+          <td className="px-5 py-3.5"><button onClick={() => setSelectedService(selectedService === row.service ? '' : row.service)} className="flex items-center gap-2.5 text-left"><span className="h-2 w-2 rounded-full" style={{ background: colors[services.indexOf(row.service) % colors.length] }}/><span className="font-semibold text-[#2d3a40] hover:text-[#147a63]">{serviceName(row.service)}</span>{selectedService === row.service && <span className="text-[10px] text-[#6c8173]">selected</span>}</button></td>
+          <td className="px-3 py-3.5">
+            <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${statusColor}`}>{row.coverageLabel}</span>
+            <p className="mt-1 text-[10px] text-[#65736b]">{row.coverageDetail}</p>
+            {row.conflictDays > 0 && <p className="mt-1 text-[10px] text-[#a45739]">{row.conflictDays} conflicted service-day(s); see Data quality.</p>}
+          </td>
+          <td className="px-3 py-3.5 text-xs text-[#697770]">{row.region}</td>
+          <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.requests == null ? '—' : number(row.requests)}</td>
+          <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.errors == null ? '—' : number(row.errors)}</td>
+          <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.errorRate == null ? '—' : pct(row.errorRate)}</td>
+          <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.latestP95 == null ? <span className="text-[#929e98]">Unavailable</span> : `${number(row.latestP95)} ms`}</td>
+          <td className="px-3 py-3.5 font-mono text-xs tabular-nums text-[#45535a]">{row.validSpend == null ? '—' : money(row.validSpend)}</td>
+        </tr>;
+      })}</tbody></table></div>
       <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-[11px] text-[#7e8a83] sm:px-6"><span>Click a service row to inspect its metrics and trend. Missing and conflicted days remain unknown.</span><span>Spend is reported, not guaranteed complete; error rate is errors ÷ requests.</span></div>
     </section>
 
