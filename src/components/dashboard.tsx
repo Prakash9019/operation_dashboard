@@ -226,7 +226,7 @@ export default function Dashboard({ records, quality }: Props) {
     </section>
     <details className="mt-2 rounded-xl border border-[#e6e9e7] bg-white px-4 py-3 text-xs text-[#647169]">
       <summary className="cursor-pointer font-semibold text-[#46564d]">Why are services flagged?</summary>
-      <div className="mt-2 grid gap-1.5 sm:grid-cols-2"><p><strong>Needs investigation:</strong> error rate is at least 2× the previous window and above 1%, and median daily p95 is up at least 50%.</p><p><strong>Watch:</strong> either deterioration condition is met. <strong>No alert trigger</strong> means neither condition was met. These are heuristics, not SLOs or proof of a cause.</p><p>At least 5 of 7 daily records and 4 daily p95 observations per window are required; otherwise health is Unknown.</p><p>Error rows greater than requests are retained and marked provisional; they can push the calculated rate above 100% until source data is reconciled.</p></div>
+      <div className="mt-2 grid gap-1.5 sm:grid-cols-2"><p><strong>Needs investigation:</strong> error rate is at least 2× the previous window and above 1%, and median daily p95 is up at least 50%.</p><p><strong>Watch:</strong> either deterioration condition is met. <strong>No alert trigger</strong> means neither condition was met. These are heuristics, not SLOs or proof of a cause.</p><p>Health is Unknown when either 7-day window has fewer than 5 records or 4 non-null daily p95 observations.</p><p>Rows where errors exceed requests remain included; affected error rates are marked provisional in the service table.</p></div>
     </details>
 
     <section className="mt-5 grid gap-3 sm:grid-cols-2" aria-label="Key operational indicators">
