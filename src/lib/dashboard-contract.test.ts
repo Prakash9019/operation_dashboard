@@ -23,4 +23,10 @@ describe('dashboard data quality interaction contract', () => {
     const source = readFileSync(new URL('../components/dashboard.tsx', import.meta.url), 'utf8');
     expect(source).toContain("serviceAttention.comparisons.length > 0 && serviceAttention.comparisons.every((item) => item.status !== 'unknown')");
   });
+  it('keeps the quality panel separate from service health language', () => {
+    const source = readFileSync(new URL('../components/dashboard.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('This panel lists data-quality issues in the supplied source.');
+    expect(source).toContain('It does not by itself indicate service downtime.');
+  });
+
 });
