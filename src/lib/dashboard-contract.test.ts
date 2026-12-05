@@ -7,7 +7,7 @@ describe('dashboard data quality interaction contract', () => {
     expect(source).toContain('aria-expanded={expanded}');
     expect(source).toContain("{expanded ? 'Hide evidence' : 'View source evidence'}");
     expect(source).toContain('id="quality-findings"');
-    expect(source).toContain('aria-label="Data quality findings"');
+    expect(source).toContain('aria-label="Data quality evidence"');
   });
 
   it('lists every overlapping coverage condition rather than only the primary label', () => {
@@ -34,7 +34,7 @@ describe('dashboard data quality interaction contract', () => {
     const source = readFileSync(new URL('../components/dashboard.tsx', import.meta.url), 'utf8');
     expect(source).toContain("unknownServiceCount > 0 ?");
     expect(source).toContain("${unknownServiceCount} unknown");
-    expect(source).toContain("service(s) remain Unknown");
+    expect(source).toContain("${unknownServiceCount} service(s) have insufficient observations; health remains Unknown.");
   });
 
   it('uses the priority actions panel as the sole per-service alert breakdown', () => {
